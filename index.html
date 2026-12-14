@@ -1,0 +1,1477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sõnapuu — Word Root Explorer</title>
+<meta name="claude:search" content="Interactive force-directed graph exploring Estonian and English word roots, families, collocations. All words displayed as interconnected nodes with English translations. Pan, zoom, click to explore relationships. Dark canvas like a knowledge graph or second brain.">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#0f1219;font-family:'DM Sans',-apple-system,sans-serif;color:#e0e0e0}
+canvas{display:block;width:100%;height:100%}
+.overlay{position:fixed;z-index:10;pointer-events:none}
+.overlay>*{pointer-events:auto}
+.top-bar{top:16px;left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center}
+.search-wrap{position:relative}
+.search-box{display:flex;align-items:center;gap:8px;background:rgba(20,26,36,0.9);border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:10px 16px;backdrop-filter:blur(12px);min-width:300px}
+.search-box:focus-within{border-color:rgba(255,255,255,0.25)}
+.search-box svg{width:16px;height:16px;color:#666;flex-shrink:0}
+.search-box input{flex:1;border:none;background:transparent;color:#e0e0e0;font-family:inherit;font-size:0.9rem;outline:none;min-width:0}
+.search-box input::placeholder{color:#555}
+.autocomplete{position:absolute;top:100%;left:0;right:0;margin-top:4px;background:rgba(20,26,36,0.95);border:1px solid rgba(255,255,255,0.1);border-radius:10px;max-height:260px;overflow-y:auto;backdrop-filter:blur(12px);display:none}
+.autocomplete.open{display:block}
+.ac-item{padding:10px 16px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;transition:background 0.15s}
+.ac-item:hover,.ac-item.active{background:rgba(255,255,255,0.06)}
+.ac-word{font-weight:500;color:#e0e0e0}
+.ac-trans{font-size:0.8rem;color:#777;text-align:right}
+.top-right{top:16px;right:16px;display:flex;gap:8px;align-items:center}
+.recentre-btn{background:rgba(20,26,36,0.9);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:8px 14px;color:#aaa;font-family:inherit;font-size:0.8rem;cursor:pointer;backdrop-filter:blur(12px);transition:border-color 0.2s,color 0.2s}
+.recentre-btn:hover{border-color:rgba(255,255,255,0.25);color:#fff}
+.theme-btn{background:rgba(20,26,36,0.9);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:8px 14px;color:#aaa;font-family:inherit;font-size:0.8rem;cursor:pointer;backdrop-filter:blur(12px);transition:border-color 0.2s,color 0.2s;display:flex;align-items:center;gap:5px}
+.theme-btn:hover{border-color:rgba(255,255,255,0.25);color:#fff}
+.theme-btn svg{width:14px;height:14px}
+body.light{background:#f0efe8;color:#2a2a2a}
+body.light .search-box{background:rgba(255,255,255,0.92);border-color:rgba(0,0,0,0.12);color:#2a2a2a}
+body.light .search-box:focus-within{border-color:rgba(0,0,0,0.3)}
+body.light .search-box svg{color:#999}
+body.light .search-box input{color:#2a2a2a}
+body.light .search-box input::placeholder{color:#aaa}
+body.light .autocomplete{background:rgba(255,255,255,0.96);border-color:rgba(0,0,0,0.1)}
+body.light .ac-item:hover,body.light .ac-item.active{background:rgba(0,0,0,0.05)}
+body.light .ac-word{color:#2a2a2a}
+body.light .ac-trans{color:#888}
+body.light .recentre-btn,body.light .theme-btn{background:rgba(255,255,255,0.92);border-color:rgba(0,0,0,0.12);color:#666}
+body.light .recentre-btn:hover,body.light .theme-btn:hover{border-color:rgba(0,0,0,0.3);color:#222}
+body.light .info-panel{background:rgba(255,255,255,0.96);border-color:rgba(0,0,0,0.1)}
+body.light .info-word{color:#2a2a2a}
+body.light .info-trans{color:#666}
+body.light .info-root{color:#888}
+body.light .info-chip{background:rgba(0,0,0,0.04);border-color:rgba(0,0,0,0.1);color:#555}
+body.light .info-chip:hover{background:rgba(0,0,0,0.08)}
+body.light .info-close{color:#aaa}
+body.light .info-close:hover{color:#555}
+body.light .legend-item{background:rgba(255,255,255,0.85);color:#666}
+body.light .hint-toast{background:rgba(255,255,255,0.92);border-color:rgba(0,0,0,0.08);color:#999}
+.info-panel{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:rgba(16,20,28,0.95);border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:20px 28px;backdrop-filter:blur(16px);max-width:400px;width:90%;opacity:0;pointer-events:none;transition:opacity 0.25s,transform 0.25s;z-index:20}
+.info-panel.open{opacity:1;pointer-events:auto}
+.info-word{font-size:1.4rem;font-weight:700;margin-bottom:2px}
+.info-trans{font-size:1rem;color:#999;margin-bottom:8px}
+.info-root{font-size:0.8rem;color:#666;margin-bottom:10px}
+.info-related{display:flex;flex-wrap:wrap;gap:6px}
+.info-chip{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:4px 12px;font-size:0.8rem;color:#bbb;cursor:pointer;transition:background 0.15s}
+.info-chip:hover{background:rgba(255,255,255,0.12)}
+.info-close{position:absolute;top:12px;right:14px;background:none;border:none;color:#666;font-size:1.1rem;cursor:pointer;padding:4px}
+.info-close:hover{color:#aaa}
+.legend{position:fixed;bottom:16px;left:16px;display:flex;flex-wrap:wrap;gap:6px;z-index:10;max-width:50%}
+.legend-item{display:flex;align-items:center;gap:5px;background:rgba(16,20,28,0.8);border-radius:6px;padding:3px 10px 3px 6px;font-size:0.7rem;color:#888;white-space:nowrap}
+.legend-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.hint-toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:rgba(20,26,36,0.9);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:8px 18px;font-size:0.8rem;color:#777;backdrop-filter:blur(12px);z-index:5;transition:opacity 1s;pointer-events:none}
+@media(max-width:600px){
+  .search-box{min-width:200px;padding:8px 12px}
+  .legend{display:none}
+  .info-panel{max-width:95%;padding:16px 20px}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="overlay top-bar">
+  <div class="search-wrap">
+    <div class="search-box">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="6"/><line x1="13" y1="13" x2="18" y2="18"/></svg>
+      <input id="searchInput" type="text" placeholder="Search any word…" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="autocomplete" id="ac"></div>
+  </div>
+</div>
+<div class="overlay top-right">
+  <button class="theme-btn" id="themeBtn" title="Toggle light/dark"><svg viewBox="0 0 20 20" fill="currentColor"><path id="themeIcon" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z"/></svg></button>
+  <button class="recentre-btn" id="recentreBtn">Recentre</button>
+</div>
+<div class="info-panel" id="infoPanel">
+  <button class="info-close" id="infoClose">✕</button>
+  <div class="info-word" id="infoWord"></div>
+  <div class="info-trans" id="infoTrans"></div>
+  <div class="info-root" id="infoRoot"></div>
+  <div class="info-related" id="infoRelated"></div>
+</div>
+<div class="legend" id="legend"></div>
+<div class="hint-toast" id="hintToast">4,338 Estonian words · scroll to zoom · drag to pan · click to explore</div>
+<script>
+// ==================== DATA ====================
+const PALETTE=['#e88a9a','#e8a87c','#d4b84d','#b89ad4','#7cb5d4','#7cd49a','#d47c8c','#c8d47c','#7cd4c8','#c87cd4','#d4a07c','#8cd4b8','#9a7cd4','#d4c47c'];
+const THEMES={
+  dark:{bg:'#0f1219',link:'rgba(255,255,255,0.07)',linkHl:'rgba(255,255,255,0.3)',linkDim:'rgba(255,255,255,0.03)',cross:'rgba(255,255,255,0.04)',crossHl:'rgba(255,255,255,0.25)',crossDim:'rgba(255,255,255,0.02)',nodeStroke:'rgba(0,0,0,0.4)',selectStroke:'rgba(255,255,255,0.6)',rootLabel:'#e8e8e8',wordLabel:'#c0c0c0',transLabel:'#999'},
+  light:{bg:'#f0efe8',link:'rgba(0,0,0,0.08)',linkHl:'rgba(0,0,0,0.35)',linkDim:'rgba(0,0,0,0.03)',cross:'rgba(0,0,0,0.05)',crossHl:'rgba(0,0,0,0.25)',crossDim:'rgba(0,0,0,0.02)',nodeStroke:'rgba(0,0,0,0.25)',selectStroke:'rgba(0,0,0,0.5)',rootLabel:'#2a2a2a',wordLabel:'#444',transLabel:'#666'}
+};
+let currentTheme='dark';try{currentTheme=localStorage.getItem('sonapuu-theme')||'dark';}catch(e){}
+function applyTheme(){document.body.classList.toggle('light',currentTheme==='light');const icon=document.getElementById('themeIcon');if(currentTheme==='light'){icon.setAttribute('d','M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z');}else{icon.setAttribute('d','M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z');}}
+const LANGS={
+estonian:{name:"Estonian",
+roots:{
+"aasta":{m:"year",w:[["aastaaeg","season"],["aastakümme","decade"],["aastalõpp","year end"],["aastane","annual"],["aastapäev","anniversary"],["aastavahetus","New Year's Eve"]]},
+"abi":{m:"help",w:[["abikaasa","spouse"],["abil","with help of"],["abinõu","measure"]]},
+"abielu":{m:"marriage",w:[["abielupaar","married couple"],["abielus","married"]]},
+"aed":{m:"garden",w:[["aednik","gardener"],["aedvili","vegetable"]]},
+"aeg":{m:"time",w:[["aeg-ajalt","from time to time"],["aeglane","slow"],["aeglaselt","slowly"]]},
+"ainus":{m:"only",w:[["ainuke","the only one"],["ainukene","the only one"],["ainult","only"]]},
+"ajakiri":{m:"magazine",w:[["ajakirjandus","journalism"],["ajakirjanik","journalist"]]},
+"ajaleht":{m:"newspaper",w:[["ajaleheartikkel","newspaper article"],["ajaloolane","historian"],["ajalooline","historical"],["ajalugu","history"]]},
+"ajama":{m:"to drive",w:[["ajastu","era/epoch"],["ajavahemik","time period"]]},
+"aju":{m:"brain",w:[["ajutine","temporary"],["ajutiselt","temporarily"]]},
+"aktiivne":{m:"active",w:[["aktiivselt","actively"],["aktiivsus","activity"]]},
+"aktus":{m:"ceremony",w:[["aktsia","share/stock"],["aktsiaselts","stock company"]]},
+"ala":{m:"area",w:[["alaealine","minor/underage"],["alaline","permanent"],["alandama","to area"],["alarm","alarm"],["alates",""],["alati","always"]]},
+"algama":{m:"to begin",w:[["algatama","to initiate"],["algatus","to begin (n)"]]},
+"algul":{m:"at first",w:[["algharidus","primary education"],["algklass","primary class"],["algkool","primary school"],["algselt","originally"],["algus","beginning"]]},
+"all":{m:"down",w:[["allikas","source/spring"],["allkiri","signature"],["allpool","below"],["alluma","to submit"],["alluv","to submit (adj)"]]},
+"alla":{m:"under",w:[["allahindlus","discount"],["allapoole","downward"]]},
+"alla andma":{m:"to give in",w:[["alla hindama","to underestimate"],["alla kirjutama","to sign"],["alla laadima","to download"]]},
+"alles jätma":{m:"to keep",w:[["alles hoidma","to preserve"],["alles jääma","to remain"]]},
+"alt":{m:"below",w:[["alternatiiv","alternative"],["altpoolt","from below"]]},
+"alus":{m:"base",w:[["aluspesu","underwear"],["aluspüksid","underwear"],["alussärk","undershirt"],["alustama","to start"],["alustass","saucer"]]},
+"amet":{m:"profession/office",w:[["ametikoht","position/post"],["ametlik","official"],["ametlikult","officially"],["ametnik","official/civil servant"]]},
+"analüüs":{m:"analysis",w:[["analüüsima","to analyze"],["ananass","pineapple"]]},
+"andekas":{m:"andek",w:[["andeks andma","to forgive"],["andeks paluma","to apologize"]]},
+"areng":{m:"development",w:[["arendama","to develop"],["arenema","to develop"]]},
+"armas":{m:"dear",w:[["armastama","to love"],["armastus","love"]]},
+"armee":{m:"arm",w:[["armuke","mistress"],["armuma","to fall in love"]]},
+"arukas":{m:"aru",w:[["aru andma","to report"],["aru saama","to understand"],["aruanne","report"],["arukus","wisdom"],["arusaam","understanding"],["arusaamatu","incomprehensible"]]},
+"arutama":{m:"to discuss",w:[["arutamine","to discuss (n)"],["arutelu","discussion"],["arutlema","to discuss"],["arutlus","discussion"]]},
+"arvama":{m:"to think/guess",w:[["arvamus","opinion"],["arvatavasti","probably"]]},
+"arvestus":{m:"accounting",w:[["arvesse võtma","to take into account"],["arvestama","to consider"]]},
+"arvuti":{m:"computer",w:[["arvutama","to calculate"],["arvutimäng","computer game"]]},
+"asemel":{m:"instead",w:[["asemele","instead"],["asendama","to replace"]]},
+"asetama":{m:"to place",w:[["aset leidma","to take place"],["asetäitja","deputy"]]},
+"asjalik":{m:"businesslike",w:[["asjaolu","circumstance"],["asjatundja","expert"]]},
+"asuma":{m:"to be located",w:[["asukoht","location"],["asutama","to found"],["asutus","institution"]]},
+"aus":{m:"honest",w:[["ausalt","honestly"],["ausammas","monument"]]},
+"austus":{m:"respect",w:[["austama","to respect"],["austatud","respected"],["austerlane","Austrian"]]},
+"auto":{m:"car",w:[["autobussijaam","bus station"],["autojuhiluba","driver's license"],["autojuht","driver"],["autopesula","car wash"],["autor","author"],["autoteenindus","car service"]]},
+"automaat":{m:"machine",w:[["automaatne","automatic"],["automaatselt","machine (adv)"]]},
+"avaldus":{m:"application",w:[["avaldama","to publish"],["avalduma","to manifest"]]},
+"avalik":{m:"public",w:[["avalikkus","public"],["avalikult","to open (adv)"],["avalikustama","to make public"]]},
+"avar":{m:"ava",w:[["avama","to open"],["avanema","to open"],["avarii","accident"],["avastama","to discover"]]},
+"broiler":{m:"broiler chicken",w:[["broneerima","to book"],["bronhiit","bronchitis"]]},
+"bussijaam":{m:"bus station",w:[["bussijuht","bus driver"],["bussipeatus","bus stop"],["bussipilet","bus ticket"]]},
+"detail":{m:"detail",w:[["detektiiv","detective"],["detsember","December"]]},
+"diplom":{m:"diploma",w:[["diplomaat","diplomat"],["diplomaatiline","diplomatic"]]},
+"dressid":{m:"suit",w:[["dressipluus","sweatshirt"],["dressipüksid","sweatpants"]]},
+"ebaaus":{m:"dishonest",w:[["ebameeldiv","unpleasant"],["ebamugav","uncomfortable"],["ebaoluline","unimportant"],["ebaseaduslik","illegal"],["ebatervislik","unhealthy"],["ebaviisakas","impolite"],["ebaõnnestuma","to fail"],["ebaühtlane","uneven"]]},
+"edasi":{m:"forward/on",w:[["edasi-tagasi","back and forth"],["edasine","further"]]},
+"edasi andma":{m:"to pass on",w:[["edasi jõudma","to progress"],["edasi lükkama","to postpone"]]},
+"edu":{m:"success",w:[["edukalt","successfully"],["edukas","successful"]]},
+"eel":{m:"pre-/before",w:[["eelarve","budget"],["eeldama","to assume"],["eeldus","prerequisite"],["eelkõige","above all"],["eelmine","previous"],["eelnev",""],["eelnevalt","previously"]]},
+"eelis":{m:"advantage",w:[["eelistama","to prefer"],["eelistus","preference"]]},
+"eemal":{m:"far away",w:[["eemaldama","to remove"],["eemale","away"]]},
+"ees":{m:"in front",w:[["eesmärk","goal"],["eesnimi","first name"],["eesotsas",""],["eespool","ahead"]]},
+"eeskiri":{m:"regulation",w:[["eeskuju",""],["eeskujulik",""],["eeskätt",""]]},
+"eest":{m:"for/in front of",w:[["eesti","Estonian"],["eestikeelne","Estonian-speaking"],["eestlane","Estonian"],["eestlanna","Estonian woman"],["eestpoolt","from the front"]]},
+"ehitis":{m:"ehit",w:[["ehitaja","builder"],["ehitama","to build"],["ehitus","construction"],["ehitustöö","construction"]]},
+"eks":{m:"former/right?",w:[["eksam","exam"],["ekspert","expert"]]},
+"eksima":{m:"to err",w:[["eksisteerima","to exist"],["eksitus","error"]]},
+"elama":{m:"to live",w:[["elamisluba","residence permit"],["elamu","dwelling"]]},
+"elektrik":{m:"electrician",w:[["elektrijaam","power plant"],["elektriküte","electric heating"],["elektriline","electric"],["elektripliit",""],["elektrirong","electric train"]]},
+"elu":{m:"life",w:[["eluaasta",""],["elulugu","biography"],["eluohtlik","life-threatening"],["eluruum","living space"],["elus","alive"],["elutuba","living room"],["eluviis","lifestyle"]]},
+"elukoht":{m:"residence",w:[["elukaaslane","partner"],["elukutse","profession"]]},
+"ema":{m:"mother",w:[["emadepäev",""],["emakeel","mother tongue"],["emakeelne","native-speaking"]]},
+"enam":{m:"more",w:[["enam-vähem",""],["enamasti",""],["enamik",""],["enamus","majority"]]},
+"energia":{m:"energy",w:[["energiline","energetic"],["enesekaitse",""],["enesetunne",""]]},
+"erand":{m:"exception",w:[["eraettevõte",""],["eraisik",""],["erakond",""],["erakorraline",""],["eraldama",""],["eraldi","separately"],["eramaja",""],["erapooletu",""],["eravaldus",""]]},
+"eri":{m:"special/various",w:[["eriala","specialty"],["erialane","professional"],["eriline","special"],["eripära",""],["eristama","to distinguish"],["eriti","especially"]]},
+"erinev":{m:"different",w:[["erinevalt","different (under)"],["erinevus","difference"]]},
+"esik":{m:"esi",w:[["esialgne",""],["esialgu","at first"],["esikoht",""],["esile","forth"],["esimees","chairman"],["esimene","first"]]},
+"esindus":{m:"representation",w:[["esindaja","representative"],["esindama","to represent"]]},
+"esitama":{m:"to present",w:[["esiteks",""],["esitlema",""]]},
+"esmalt":{m:"first",w:[["esmaabi","first aid"],["esmakordselt",""],["esmane",""],["esmaspäev","Monday"]]},
+"ette":{m:"forward",w:[["ettepanek","proposal"],["ettepoole",""]]},
+"ette võtma":{m:"to undertake",w:[["ette kirjutama",""],["ette kujutama",""],["ette lugema",""],["ette teatama",""],["ette valmistama",""],["ette ütlema",""]]},
+"ettekanne":{m:"presentation",w:[["ettekandja",""],["ettekujutus","imagination"]]},
+"ettevaatus":{m:"caution",w:[["ettevaatlik","careful"],["ettevaatlikult","carefully"]]},
+"film":{m:"film",w:[["filmima",""],["filosoofia","philosophy"]]},
+"foto":{m:"photo",w:[["fotoaparaat",""],["fotograaf","photographer"]]},
+"gaas":{m:"gas",w:[["gaasiküte",""],["gaasipliit",""]]},
+"garantii":{m:"guarantee",w:[["garanteerima",""],["garantiiaeg","guarantee (time)"]]},
+"gramm":{m:"gram",w:[["grammatika","grammar"],["grammatiline",""]]},
+"haige":{m:"sick/ill",w:[["haigekassa","health insurance"],["haigeks jääma",""]]},
+"haigla":{m:"hospital",w:[["haigus","illness"],["haigusleht","newspaper/leaf of illness"]]},
+"hakkama":{m:"to begin/start",w:[["hakkama saama",""],["hakkliha",""]]},
+"halb":{m:"hal",w:[["hall","gray/hall"],["halloo",""],["halvasti",""],["halvenema",""]]},
+"hambaarst":{m:"dentist",w:[["hambahari","toothbrush"],["hambapasta","toothpaste"],["hambavalu","toothache"]]},
+"hapukoor":{m:"sour cream",w:[["hapukapsas",""],["hapukurk",""]]},
+"hari":{m:"educated",w:[["haridus","education"],["harilik","educated -like"],["harilikult","educated (adv)"],["harima","to educated"],["haritud",""]]},
+"harjuma":{m:"to get used to",w:[["harjutama","to practice"],["harjutus","exercise"]]},
+"harva":{m:"rarely",w:[["harakas",""],["haruldane","rare"]]},
+"hea":{m:"good",w:[["heaks",""],["heaks kiitma","to approve"],["heameel",""]]},
+"heli":{m:"sound",w:[["helikopter","helicopter"],["helilooja","composer"],["helistama","to call (phone)"]]},
+"hernes":{m:"pea",w:[["herilane",""],["hernesupp",""]]},
+"hiir":{m:"mouse",w:[["hiina","Chinese"],["hiinlane","Chinese person"]]},
+"hiline":{m:"hili",w:[["hilinema",""],["hilissügis",""]]},
+"hilja":{m:"late",w:[["hiljaks",""],["hiljaks jääma","to be late"]]},
+"hiljem":{m:"hilj",w:[["hiljemalt",""],["hiljuti","recently"],["hiljutine","recently (adj)"]]},
+"hind":{m:"price",w:[["hindama","to evaluate"],["hinnang","assessment"],["hinne",""]]},
+"hing":{m:"soul",w:[["hingama","to breathe"],["hingamine","breathing"]]},
+"hirm":{m:"fear",w:[["hirmus",""],["hirmutama",""]]},
+"hoiak":{m:"hoi",w:[["hoiatama",""],["hoidma","to keep"],["hoiduma",""]]},
+"hommikune":{m:"morning (adj)",w:[["hommikumantel",""],["hommikusöök","breakfast"],["hommikuti",""]]},
+"hoolima":{m:"to care",w:[["hoolimata","despite"],["hoolitsema","to take care"]]},
+"hoone":{m:"building",w:[["hooaeg","season"],["hoopis","rather"],["hoovihm",""]]},
+"hukkuma":{m:"hukk",w:[["hukka mõistma",""],["hukkunu",""]]},
+"hulk":{m:"amount",w:[["hulgas","among"],["hulgast","a lot from"],["hulka",""],["hull","crazy/mad"]]},
+"huvi":{m:"interest",w:[["huvikool",""],["huviline","interest (adj)"],["huvitama","to interest"],["huvitav","interesting"]]},
+"häbi":{m:"häb",w:[["häbelik",""],["häbenema",""]]},
+"häda":{m:"trouble/emergency",w:[["hädaabi","emergency help"],["hädavajalik","essential"]]},
+"hääl":{m:"voice/vote",w:[["hääletama","to vote"],["hääletus","voting"]]},
+"iga":{m:"every/age",w:[["iga-aastane",""],["igapäevane","everyday"],["igasugune",""],["igati",""],["igav","boring"],["igaüks","every (one)"]]},
+"ilm":{m:"weather",w:[["ilme",""],["ilmne","obvious"],["ilmnema","to appear"],["ilmselt","apparently"],["ilmuma","to appear"],["ilmutama","to show"]]},
+"ilma":{m:"without",w:[["ilma jääma",""],["ilmaennustus",""],["ilmakaar",""],["ilmastik","climate"],["ilmateade",""]]},
+"ilus":{m:"beautiful",w:[["ilusalong",""],["ilusti",""]]},
+"ime":{m:"wonder",w:[["imeilus",""],["imelik","strange"],["imetlema",""]]},
+"info":{m:"information",w:[["informatsioon","information"],["informeerima",""],["infotehnoloog",""]]},
+"inglane":{m:"ingl",w:[["inglise","English"],["ingliskeelne",""]]},
+"internetipank":{m:"internet bank",w:[["internetilehekülg","website"],["internetiportaal",""],["internetiühendus",""]]},
+"ise":{m:"self",w:[["iseenese",""],["iseenesest",""],["isegi","even"]]},
+"iseloom":{m:"character/nature",w:[["iseloomulik",""],["iseloomustama",""]]},
+"iseseisvus":{m:"independence",w:[["iseseisvalt","independently"],["iseseisvuspäev",""]]},
+"isik":{m:"person",w:[["isiklik","personal"],["isiklikult","personally"],["isiksus",""],["isikukood",""]]},
+"iste":{m:"ist",w:[["istekoht","seat"],["istuma","to sit"]]},
+"jaa":{m:"yes",w:[["jaam","station"],["jaapani",""],["jaapanlane","Japanese"]]},
+"jaanuar":{m:"January",w:[["jaanipäev",""],["jaanituli",""]]},
+"jagama":{m:"to share",w:[["jaguma",""],["jagunema",""]]},
+"jah":{m:"yes",w:[["jahe","cool/chilly"],["jahimees",""],["jaht","hunt/yacht"],["jahu",""]]},
+"jala":{m:"foot (gen)",w:[["jalakäija","pedestrian"],["jalalaba",""],["jalaluu",""],["jalanõu",""],["jalats",""]]},
+"jalg":{m:"foot/leg",w:[["jalgpall","football"],["jalgsi","on foot"]]},
+"jalgratas":{m:"bicycle",w:[["jalgrattatee","bike path"],["jalgrattur","cyclist"]]},
+"jaoks":{m:"jao",w:[["jaoskond",""],["jaotama",""]]},
+"jood":{m:"joo",w:[["joodik","drunkard"],["joogivesi",""],["jooma","to drink"]]},
+"jooks":{m:"drink/run",w:[["jooksma","to run"],["jooksul","during"]]},
+"joon":{m:"line",w:[["jooneline",""],["joonistama","to draw"],["joonlaud",""]]},
+"juhatus":{m:"juhat",w:[["juhataja","director"],["juhatama",""]]},
+"juhe":{m:"wire",w:[["juhend","guide/manual"],["juhendaja","instructor"]]},
+"juht":{m:"leader/driver",w:[["juhtima","to lead"],["juhtimine","leadership"],["juhtkond",""],["juhtuma","to happen"],["juhtunu",""]]},
+"juhus":{m:"chance",w:[["juhiluba",""],["juhuslik","random"]]},
+"julge":{m:"brave",w:[["julgelt","brave (adv)"],["julgema","to dare"],["julgeolek",""]]},
+"jutt":{m:"jut",w:[["juttu ajama",""],["jutukas",""],["jutustama",""]]},
+"juuksed":{m:"juukse",w:[["juukselakk",""],["juuksevaht",""]]},
+"juurde":{m:"to/towards",w:[["juures","at/near"],["juurest","root from"],["juurvili",""]]},
+"juut":{m:"juu",w:[["juubel",""],["juuli","July"],["juuni","June"],["juust","cheese"]]},
+"jälg":{m:"jäl",w:[["jälgima","to follow"],["jälle",""]]},
+"järel":{m:"after",w:[["järeldus","conclusion"],["järelikult",""],["järelmaks",""]]},
+"järele andma":{m:"järele ",w:[["järele aitama",""],["järele mõtlema",""]]},
+"järgi":{m:"järg",w:[["järgima",""],["järgmine","next"],["järgnema",""]]},
+"järjest":{m:"increasingly",w:[["järjekord","queue"],["järjekordne","queue (adj)"]]},
+"järv":{m:"lake",w:[["järsk",""],["järsku","suddenly"]]},
+"jätkama":{m:"to continue",w:[["jätkuma",""],["jätkuvalt","continuing (under)"]]},
+"jää":{m:"ice",w:[["jääkülm",""],["jääma","to stay"],["jäätis","ice cream"]]},
+"jõud":{m:"strength",w:[["jõudma","to reach"],["jõusaal",""]]},
+"jõulud":{m:"Christmas",w:[["jõulukuusk",""],["jõulupuu",""]]},
+"kaabu":{m:"kaa",w:[["kaabel","cable"],["kaamera","camera"],["kaart","card/map"]]},
+"kaal":{m:"weight",w:[["kaalikas","turnip"],["kaaluma","to weigh"]]},
+"kaasa":{m:"along",w:[["kaasaegne","contemporary"],["kaasas","with/along"]]},
+"kaasa elama":{m:"to empathize",w:[["kaasa aitama",""],["kaasa võtma",""]]},
+"kaasa tooma":{m:"to bring along",w:[["kaasa tegema",""],["kaasa tundma",""]]},
+"kael":{m:"kae",w:[["kaebama","to complain"],["kaev",""],["kaevama",""]]},
+"kahekesi":{m:"kahek",w:[["kahekordne",""],["kahekorruseline",""],["kahekümnes",""]]},
+"kaheksa":{m:"eight",w:[["kaheksakümmend",""],["kaheksakümnes",""],["kaheksas","eighth"],["kaheksasada",""],["kaheksateist","eighteen"],["kaheksateistkümnes","eighteenth"]]},
+"kahetsema":{m:"kahet",w:[["kaheteistkümnes",""],["kahetoaline","two-room"]]},
+"kahju":{m:"damage/pity",w:[["kahjuks","unfortunately"],["kahjulik","harmful"],["kahjum",""],["kahjustama","to damage/pity"]]},
+"kahtlus":{m:"suspicion",w:[["kahtlane","suspicious"],["kahtlema","to doubt"],["kahtlustama","to suspect"]]},
+"kaitse":{m:"defense/protection",w:[["kaitsepolitsei",""],["kaitsevägi",""]]},
+"kaks":{m:"two",w:[["kakskeelne",""],["kakskümmend",""],["kakssada",""],["kaksteist","twelve"]]},
+"kala":{m:"fish",w:[["kalamees",""],["kalender","calendar"],["kalkun",""],["kalmistu",""]]},
+"kallas":{m:"kall",w:[["kallale",""],["kallis","expensive/dear"],["kallistama","to hug"]]},
+"kama":{m:"kam",w:[["kamin",""],["kamm",""],["kammima",""],["kampaania","campaign"],["kampsun",""]]},
+"kanal":{m:"channel",w:[["kanaliha",""],["kanalisatsioon",""]]},
+"kandidaat":{m:"candidate",w:[["kandideerima",""],["kandiline",""]]},
+"kange":{m:"kang",w:[["kangas",""],["kangelane","hero"]]},
+"kann":{m:"jug/pitcher",w:[["kannatama","to suffer"],["kannatanu",""]]},
+"kaotus":{m:"kaot",w:[["kaotaja",""],["kaotama",""]]},
+"kapp":{m:"cabinet",w:[["kapital",""],["kapsas","cabbage"],["kapten","captain"],["kapuuts",""]]},
+"kari":{m:"herd/flock",w:[["karikakar",""],["karikas","cup/trophy"],["karistama",""],["karistus",""]]},
+"kartma":{m:"to fear",w:[["kartlik","to fear -like"],["kartul","potato"],["kartulisalat","potato salad"]]},
+"karu":{m:"bear",w:[["karate",""],["karbonaad",""],["kardin","curtain"],["karjuma",""],["karjäär",""],["karusmari",""],["karv","bear (adj)"],["karvane",""]]},
+"kass":{m:"cat",w:[["kassa",""],["kassipoeg","kitten"]]},
+"kast":{m:"box/crate",w:[["kastan",""],["kaste","sauce"]]},
+"kasu":{m:"benefit/use",w:[["kasuema",""],["kasuisa",""],["kasulik",""],["kasum",""],["kasutama","to use"],["kasutus",""]]},
+"kasvatus":{m:"upbringing",w:[["kasvataja","to grow person"],["kasvatama","to raise"]]},
+"kate":{m:"kat",w:[["kataloog","catalog"],["katastroof",""],["katma","to cover"],["katoliiklane",""],["katoliku",""],["katus","roof"]]},
+"katki":{m:"broken",w:[["katki minema",""],["katki tegema",""],["katkine",""]]},
+"katse":{m:"attempt",w:[["katsetama","to test"],["katsuma",""]]},
+"kaua":{m:"long time",w:[["kauaks",""],["kaubahall",""],["kaubamaja","department store"],["kaudu",""],["kaunis","beautiful"],["kaunistama","to beautiful"],["kauss",""]]},
+"kaugel":{m:"far away",w:[["kaugele",""],["kaugelt",""]]},
+"kaup":{m:"goods",w:[["kauplema","to trade"],["kauplus","store"]]},
+"kava":{m:"plan",w:[["kavandama","to plan"],["kavatsema","to intend"]]},
+"keel":{m:"language",w:[["keelama","to forbid"],["keelatud",""],["keeld","ban"],["keelduma","to refuse"],["keeleoskus","language skill"],["keelpill",""],["keelumärk",""]]},
+"keema":{m:"to boil",w:[["keemia","chemistry"],["keemiline","chemistry (adj)"]]},
+"keep":{m:"kee",w:[["keedetud",""],["keeduvorst",""],["keefir",""],["keegi",""],["keerama","to turn"],["keeruline","complicated"],["keetma","to boil/cook"]]},
+"keha":{m:"body",w:[["kehaline","physical"],["kehaosa","body (part)"]]},
+"kehv":{m:"poor (quality)",w:[["kehtima","to be valid"],["kehtiv",""]]},
+"kell":{m:"clock/bell",w:[["kelder",""],["kelner","waiter"]]},
+"kerge":{m:"light/easy",w:[["kergejõustik","track and field"],["kergelt","easily"],["kergesti","easily"]]},
+"kes":{m:"who",w:[["keset","in the middle of"],["kestma","to last"]]},
+"keskel":{m:"in the middle",w:[["keskele",""],["keskelt",""]]},
+"keskkond":{m:"environment",w:[["keskkool","high school"],["keskküte",""]]},
+"keskus":{m:"center",w:[["keskaegne",""],["keskharidus",""],["kesklinn","city center"],["keskmine","average"],["keskmiselt",""],["keskpäev","noon"],["kesköö","middle (night)"]]},
+"kevad":{m:"spring",w:[["kevadine","spring (adj)"],["kevadkuu","spring (month/moon)"],["kevadpüha",""]]},
+"kiire":{m:"fast",w:[["kiirelt","fast (adv)"],["kiirendama","to fast"],["kiiresti","quickly"]]},
+"kiirus":{m:"speed",w:[["kiirabi",""],["kiirabiauto",""],["kiirrong",""],["kiirtee",""],["kiirustama","to speed"]]},
+"kilo":{m:"kilogram",w:[["kilogramm","kilogram"],["kilomeeter","kilometer"],["kilone",""]]},
+"kindlalt":{m:"kindl",w:[["kindlasti","certainly"],["kindlustama","to insure"],["kindlustus","insurance"]]},
+"king":{m:"kin",w:[["kingitus",""],["kinkima","to give (gift)"],["kino","cinema"]]},
+"kinni":{m:"closed",w:[["kinnine","closed (adj)"],["kinnisvara","real estate"]]},
+"kinni panema":{m:"kinni p",w:[["kinni pidama",""],["kinni püüdma",""]]},
+"kinni võtma":{m:"to catch/arrest",w:[["kinni hoidma",""],["kinni keerama",""],["kinni maksma",""]]},
+"kinnitus":{m:"closed (n)",w:[["kinnitama","to closed"],["kinnitamine",""]]},
+"kiri":{m:"kir",w:[["kirik","church"],["kirp",""],["kirre",""],["kirsipuu",""],["kirss",""],["kirves",""]]},
+"kirjalik":{m:"kirja",w:[["kirjandus","literature"],["kirjanik","writer"],["kirjastus","publisher"],["kirjavahetus",""]]},
+"kirju":{m:"colorful/spotted",w:[["kirjutama","to write"],["kirjutuslaud",""]]},
+"kits":{m:"kit",w:[["kitarr",""],["kitsas",""]]},
+"klaas":{m:"glass",w:[["klaver",""],["klaviatuur",""]]},
+"klassika":{m:"classics",w:[["klassikaaslane",""],["klassikaline","classical"]]},
+"klassiõde":{m:"classmate (f)",w:[["klassijuhataja",""],["klassiruum",""],["klassivend",""]]},
+"kodu":{m:"home",w:[["kodune","domestic"],["kodunt",""],["kodutu","homeless"]]},
+"kodulind":{m:"kodul",w:[["kodulinn","hometown"],["koduloom","pet"]]},
+"kodumaa":{m:"homeland",w:[["kodumaine","homeland (adj)"],["kodumasin",""]]},
+"kogema":{m:"kogem",w:[["kogemata",""],["kogemus","experience"]]},
+"kogu":{m:"whole/collection",w:[["kogudus","whole/collection quality"],["kogukond","community"],["koguma","to collect"],["kogumine","collection"],["kogunema","to gather"],["koguni",""],["kogus","quantity"]]},
+"kohal":{m:"present/at",w:[["kohale",""],["kohalik",""],["kohalt",""]]},
+"kohati":{m:"koha",w:[["kohanema",""],["kohapeal",""],["kohaselt",""]]},
+"koht":{m:"place",w:[["kohta",""],["kohtama","to immediately"]]},
+"kohtuma":{m:"to meet",w:[["kohtumine","meeting"],["kohtunik","judge"],["kohtuotsus",""]]},
+"kohus":{m:"court/duty",w:[["kohustus","obligation"],["kohustuslik","obligatory"]]},
+"kohvik":{m:"cafe",w:[["kohvikann",""],["kohvikoor",""]]},
+"kokku":{m:"together",w:[["kokkulepe","agreement"],["kokkuvõte","summary"]]},
+"kokku saama":{m:"to meet/gather",w:[["kokku hoidma",""],["kokku langema",""],["kokku leppima","to agree"],["kokku pakkima",""],["kokku puutuma",""],["kokku sobima",""],["kokku tulema",""],["kokku viima",""],["kokku võtma",""]]},
+"kole":{m:"kol",w:[["kolima","to move (house)"],["kolju",""],["kollane","yellow"],["kolleeg","colleague"]]},
+"kolm":{m:"three",w:[["kolmkümmend",""],["kolmnurkne",""],["kolmsada",""],["kolmteist",""],["kolmveerand",""]]},
+"kolmas":{m:"third",w:[["kolmandaks",""],["kolmandik","third (fraction)"],["kolmapäev","Wednesday"]]},
+"kolmekesi":{m:"three together",w:[["kolmekordne",""],["kolmekorruseline",""],["kolmekümnes",""]]},
+"komitee":{m:"kom",w:[["komandeering",""],["komisjon","commission"],["kompanii",""],["kompromiss",""],["komöödia",""]]},
+"komme":{m:"custom/habit",w:[["kommentaar",""],["kommenteerima",""]]},
+"konkurss":{m:"contest",w:[["konkreetne","specific"],["konkurents","competition"]]},
+"konn":{m:"kon",w:[["kondiiter",""],["konflikt",""],["kongress",""],["konjak",""],["konserv","preserve"],["konverents",""]]},
+"kontakt":{m:"kont",w:[["kontekst",""],["kontroll","control"],["kontrollima","to check"]]},
+"konto":{m:"account",w:[["kontor","office"],["kontorimööbel",""]]},
+"konts":{m:"heel",w:[["kontserdisaal",""],["kontsert","concert"]]},
+"kook":{m:"koo",w:[["koondama","to lay off"],["koopia","copy"],["koor","choir/cream"]]},
+"kooliaeg":{m:"school time",w:[["koolidirektor",""],["kooliharidus",""],["koolihoone",""],["koolikaaslane",""],["koolilaps","schoolchild"],["koolimaja","school building"],["koolitus","training"],["koolivaheaeg",""],["koolivend",""],["kooliõde",""]]},
+"koos":{m:"together",w:[["koosnema",""],["koosolek",""],["koosseis",""],["koostama","to compile"],["koostöö","cooperation"]]},
+"kops":{m:"kop",w:[["kopsupõletik",""],["koputama",""]]},
+"kord":{m:"time/order",w:[["korda minema",""],["kordama",""],["korduvalt",""]]},
+"kork":{m:"cork",w:[["koridor","corridor"],["koristama",""],["korjama",""],["korsten",""],["korter","apartment"],["kortermaja",""],["korv","basket"],["korvpall","basketball"]]},
+"korral":{m:"in case of",w:[["korraldama","to organize"],["korralik","proper/decent"],["korralikult","properly"]]},
+"korrus":{m:"floor/story",w:[["korruptsioon",""],["korrutama",""]]},
+"kott":{m:"bag",w:[["kotkas",""],["kotlet",""]]},
+"kraan":{m:"tap/faucet/crane",w:[["kraanikauss",""],["kraanivesi",""]]},
+"kreem":{m:"kre",w:[["krediitkaart","credit card"],["kreeklane","Greek"],["krevett",""]]},
+"kriitik":{m:"kriiti",w:[["kriitika","criticism"],["kriitiline",""]]},
+"kringel":{m:"kri",w:[["kristlane",""],["kristlik",""],["kritiseerima",""]]},
+"kroon":{m:"crown",w:[["krokodill",""],["krooniline",""]]},
+"krunt":{m:"",w:[["kruus",""],["kruvi",""],["kruvikeeraja",""]]},
+"kui":{m:"if/when/how",w:[["kuid","but"],["kuidas","how"],["kuigi",""]]},
+"kuiv":{m:"dry",w:[["kuivama",""],["kuivatama",""],["kuivõrd",""]]},
+"kujundus":{m:"kujun",w:[["kujundama",""],["kujunema","to form"]]},
+"kukk":{m:"rooster",w:[["kukkuma",""],["kukkumine",""]]},
+"kuld":{m:"gold",w:[["kuldne","golden"],["kuldnokk",""]]},
+"kultuur":{m:"culture",w:[["kultuurikeskus",""],["kultuuritegelane",""]]},
+"kulu":{m:"expense",w:[["kulul",""],["kuluma","to wear out"],["kulutama","to expense"],["kulutus","expense (n)"]]},
+"kumm":{m:"rubber",w:[["kummaline",""],["kummik",""]]},
+"kuna":{m:"since/because",w:[["kunagi","ever/once"],["kunagine","former"]]},
+"kuni":{m:"until",w:[["kuninganna",""],["kuningas",""]]},
+"kunst":{m:"art",w:[["kunstimuuseum",""],["kunstnik","artist"]]},
+"kurb":{m:"sad",w:[["kurat",""],["kurbus",""],["kurg",""],["kurguvalu",""],["kurjategija","criminal"],["kurk",""],["kurtma",""],["kurv",""]]},
+"kuri":{m:"angry/evil",w:[["kuritegevus",""],["kuritegu","crime"]]},
+"kurss":{m:"course/rate",w:[["kursis olema",""],["kurssi viima",""],["kursus","course"]]},
+"kusagil":{m:"somewhere",w:[["kusagile",""],["kusagilt",""]]},
+"kust":{m:"from where",w:[["kustutama",""],["kustutuskumm",""]]},
+"kutse":{m:"invitation",w:[["kutseharidus","vocational education"],["kutsekool",""]]},
+"kuu":{m:"month/moon",w:[["kuukaart",""],["kuum","hot"],["kuupmeeter",""],["kuupäev",""]]},
+"kuues":{m:"sixth",w:[["kuuekümnes",""],["kuueteistkümnes",""]]},
+"kuul":{m:"bullet/ball",w:[["kuulma","to hear"],["kuulmine","hearing"],["kuulsus","fame"]]},
+"kuulaja":{m:"listener",w:[["kuulama","to listen"],["kuulamine","to listen (n)"]]},
+"kuulus":{m:"famous",w:[["kuuluma","to belong"],["kuulutama","to announce"],["kuulutus","announcement"]]},
+"kuus":{m:"six",w:[["kuusepuu",""],["kuusk",""],["kuuskümmend",""],["kuussada",""],["kuusteist",""]]},
+"kvartal":{m:"kva",w:[["kvaliteet","quality"],["kvaliteetne",""]]},
+"käeluu":{m:"käe",w:[["käekott",""],["käelaba",""]]},
+"käes":{m:"in hand",w:[["käesolev",""],["käest",""]]},
+"käik":{m:"gear/walk",w:[["käibemaks","VAT"],["käima","to go/walk"],["käituma","to behave"],["käitumine","behavior"]]},
+"käsk":{m:"order/command",w:[["käskima",""],["käskkiri",""]]},
+"kätte":{m:"into hands",w:[["kätte maksma",""],["kätte saama",""],["kättesaadav",""]]},
+"kõhn":{m:"kõh",w:[["kõht","stomach"],["kõhuvalu",""]]},
+"kõik":{m:"all/everything",w:[["kõikjal","everywhere"],["kõikvõimalik",""]]},
+"kõlbama":{m:"kõlb",w:[["kõlblik",""],["kõlbmatu",""]]},
+"kõne":{m:"speech/call",w:[["kõnelema","to speak"],["kõnelus","conversation"]]},
+"kõrgel":{m:"at a height",w:[["kõrgele","high to"],["kõrgelt","high (adv)"]]},
+"kõrgus":{m:"kõrg",w:[["kõrgharidus","higher education"],["kõrgkool","university"],["kõrgune",""]]},
+"kõrv":{m:"ear",w:[["kõrvits",""],["kõrvuti",""]]},
+"kõrvale":{m:"aside",w:[["kõrvale jätma",""],["kõrvale jääma",""]]},
+"köök":{m:"kitchen",w:[["köögikapp",""],["köögivili","vegetable"]]},
+"külaskäik":{m:"visit",w:[["külastaja","visitor"],["külastama","to visit"]]},
+"külg":{m:"kül",w:[["külge",""],["küljes",""],["küljest","side from"]]},
+"küll":{m:"enough/indeed",w:[["küllalt","enough"],["küllaltki","quite"]]},
+"külm":{m:"cold",w:[["külmik","refrigerator"],["külmkapp","refrigerator"],["külmutatud",""]]},
+"kümme":{m:"ten",w:[["kümmekond",""],["kümnendik",""],["kümnes",""]]},
+"küpsis":{m:"cookie/biscuit",w:[["küpsema","ripe (mother)"],["küpsetama","to bake"]]},
+"küsima":{m:"to ask",w:[["küsimus","question"],["küsitlus","survey"]]},
+"küte":{m:"heating",w:[["kütma","to heating"],["kütus","fuel"]]},
+"küüs":{m:"nail/claw",w:[["küünal",""],["küünarnukk",""],["küüslauk",""]]},
+"laad":{m:"fair/style",w:[["laadija",""],["laadima",""]]},
+"laenutus":{m:"lending/rental",w:[["laenuleping",""],["laenutama",""]]},
+"lahendus":{m:"solution",w:[["lahendama","to solve"],["lahendamine","to solve (n)"]]},
+"lahku":{m:"apart",w:[["lahku minema",""],["lahkuma","to leave"],["lahkumine","to leave (n)"]]},
+"lahti saama":{m:"to get rid of",w:[["lahti keerama",""],["lahti laskma",""],["lahti tegema",""]]},
+"lahus":{m:"lahu",w:[["lahustama",""],["lahutama",""],["lahutatud",""]]},
+"lai":{m:"wide",w:[["laiendama","to expand"],["laienema",""],["laine","wave"],["laip",""],["laisk",""],["laiune",""],["laius",""]]},
+"laiali ajama":{m:"laiali ",w:[["laiali minema",""],["laiali saatma",""]]},
+"lamp":{m:"lamp",w:[["lamama","to lie down"],["lammas","sheep"]]},
+"langus":{m:"lang",w:[["langema","to fall"],["langetama","to fall"]]},
+"lapselik":{m:"",w:[["lapsehoidja","babysitter"],["lapselaps",""],["lapsepõlv","childhood"],["lapsevanem","parent"]]},
+"lasteaed":{m:"laste",w:[["lastearst",""],["lastekirjandus",""],["lastekodu",""],["lastetuba","nursery"]]},
+"laud":{m:"table",w:[["laup",""],["laupäev","Saturday"],["lausa",""],["lause",""],["laut",""]]},
+"laul":{m:"song",w:[["laulja","singer"],["lauljanna",""],["laulma","to sing"],["laulmine","singing"],["laulukoor","choir"],["laulupidu","song festival"]]},
+"lavastus":{m:"production",w:[["lavastaja","to stage (person)"],["lavastama","to stage"]]},
+"lehm":{m:"leh",w:[["lehekülg","page"],["leht","leaf/page"]]},
+"leib":{m:"bread",w:[["leidma","to find"],["leiduma","to be found"]]},
+"lennuk":{m:"airplane",w:[["lennujaam","airport"],["lennupilet",""],["lennuväli","airfield"]]},
+"lepp":{m:"lep",w:[["lepatriinu",""],["leping","contract"],["leppima",""]]},
+"libe":{m:"slippery",w:[["libisema","to slide"],["liblikas",""]]},
+"ligi":{m:"near/close",w:[["ligi tõmbama",""],["ligikaudu",""]]},
+"liha":{m:"meat",w:[["lihapall",""],["lihas",""],["lihavõtted","Easter"]]},
+"liiga":{m:"liig",w:[["liiga tegema",""],["liige","member"],["liiges",""],["liigne","member (adj)"],["liigutama","to move"],["liigutus",""]]},
+"liik":{m:"species/type",w:[["liiklus","traffic"],["liiklusmärk",""],["liikuma","to move"],["liikumine","movement"]]},
+"liim":{m:"glue",w:[["liider",""],["liilia",""],["liimima",""],["liin","line/route"],["liising",""],["liiv","sand"]]},
+"liit":{m:"union",w:[["liiter",""],["liitma","to join"],["liitrine",""],["liituma","to join"]]},
+"lill":{m:"flower",w:[["lilla",""],["lilleline",""],["lillkapsas",""]]},
+"linnaosa":{m:"district",w:[["linnapea",""],["linnavalitsus","city government"]]},
+"loobuma":{m:"to give up",w:[["loogiline","logical"],["loojuma",""],["loosung",""]]},
+"loodus":{m:"nature",w:[["loodetavasti",""],["looduskaitseala","nature conservation (area)"]]},
+"loom":{m:"animal",w:[["looming","creation"],["loominguline","creative"],["loomulik","natural"],["loomulikult","naturally"]]},
+"looma":{m:"to create",w:[["loomaaed","zoo"],["loomaarst","vet"],["loomaliha",""]]},
+"lootma":{m:"to hope",w:[["lootus","hope"],["lootusetu",""]]},
+"luba":{m:"permission",w:[["lubadus","permission quality"],["lubama","to allow/promise"]]},
+"lugu":{m:"story",w:[["lugu pidama",""],["lugupeetud",""]]},
+"lumi":{m:"snow",w:[["lumehelves",""],["lumemees",""]]},
+"luteri":{m:"lut",w:[["luterlane",""],["lutikas",""]]},
+"luu":{m:"bone",w:[["luuletaja",""],["luuletus",""]]},
+"läbi":{m:"through",w:[["läbimõõt",""],["läbipaistev",""],["läbirääkimised","negotiations"]]},
+"läbi elama":{m:"to experience",w:[["läbi astuma",""],["läbi kukkuma",""],["läbi käima",""],["läbi lugema","to read through"],["läbi otsima",""],["läbi rääkima",""],["läbi saama",""],["läbi vaatama",""],["läbi viima","to carry out"]]},
+"lähedal":{m:"nearby",w:[["lähedale",""],["lähedalt",""]]},
+"lähemal":{m:"lähe",w:[["lähemale",""],["lähenema",""],["lähenemine",""]]},
+"lõhn":{m:"smell/scent",w:[["lõhnama","to smell"],["lõhnaõli",""]]},
+"lõpp":{m:"end",w:[["lõpetaja","to finish (person)"],["lõpetama","to finish"],["lõplik","final"],["lõplikult","finally"],["lõppema","to end"]]},
+"lõpuks":{m:"finally",w:[["lõpueksam",""],["lõpule viima",""]]},
+"lõuna":{m:"south/lunch",w:[["lõunasöök","lunch"],["lõunavaheaeg",""]]},
+"lühike":{m:"short",w:[["lühiajaline",""],["lühidalt","briefly"]]},
+"maa":{m:"land/country",w:[["maa-ala","territory"],["maakond","county"],["maal","in the country"],["maalima",""],["maamaja",""],["maanduma","to land"],["maantee","highway"]]},
+"maailm":{m:"world",w:[["maailmameister","world champion"],["maailmasõda",""]]},
+"maas":{m:"",w:[["maasikas","strawberry"],["maastik","landscape"]]},
+"madu":{m:"mad",w:[["madal","low"],["madrats",""],["madrus",""]]},
+"magu":{m:"taste",w:[["magus","sweet"],["magustoit",""]]},
+"maha jätma":{m:"",w:[["maha jääma",""],["maha kirjutama",""]]},
+"mahe":{m:"mah",w:[["mahl","juice"],["mahlane","down person"],["mahtuma",""]]},
+"mai":{m:"May",w:[["maikelluke",""],["maine",""],["mainima",""]]},
+"maitse":{m:"taste",w:[["maitseaine",""],["maitsema","to taste"],["maitseroheline",""],["maitsetu","without taste"],["maitsev","tasty"]]},
+"majandus":{m:"economy",w:[["majanduslik","economic"],["majanduslikult","economy (adv)"]]},
+"maks":{m:"liver/tax",w:[["makse",""],["maksekorraldus",""],["maksimaalne",""],["maksja","liver/tax (and)"],["maksma","to pay/cost"]]},
+"manna":{m:"man",w:[["mandariin",""],["maniküür",""],["manner",""],["mantel",""]]},
+"mari":{m:"mar",w:[["mardipäev",""],["margariin",""],["marjapõõsas",""],["mark","brand"],["marker",""],["marsruut",""]]},
+"mask":{m:"mas",w:[["masin",""],["mass",""],["massaaž","massage"]]},
+"materjal":{m:"material",w:[["matemaatika","mathematics"],["materiaalne",""]]},
+"matk":{m:"hike",w:[["matkama","to hike"],["matma","to bury"],["matus",""]]},
+"medal":{m:"med",w:[["meditsiin",""],["medõde",""]]},
+"meeldiv":{m:"pleasant",w:[["meeldima","to like"],["meeldivalt","pleasant (under)"]]},
+"meelest":{m:"meele",w:[["meelelahutus","entertainment"],["meeleldi",""],["meeleolu","mood"],["meeles pidama",""]]},
+"mees":{m:"man",w:[["meeskond","team"],["meeskoor",""]]},
+"meeter":{m:"meet",w:[["meetod",""],["meetrine",""]]},
+"meie":{m:"mei",w:[["meil",""],["meilima",""],["meister",""]]},
+"metslane":{m:"forest person",w:[["metslind",""],["metsloom","wild animal"]]},
+"millal":{m:"mill",w:[["millegipärast","for some reason"],["milleks",""],["millimeeter",""],["milline","what kind"]]},
+"mina":{m:"",w:[["mingi",""],["mingisugune",""],["minut",""]]},
+"minek":{m:"",w:[["minema","to go"],["mineraalvesi","mineral water"],["minevik",""]]},
+"minia":{m:"mini",w:[["ministeerium","ministry"],["minister","minister"]]},
+"mis":{m:"what/which",w:[["miski",""],["mispärast",""],["missugune",""]]},
+"mitmes":{m:"mitm",w:[["mitmeaastane",""],["mitmus",""]]},
+"mobiil":{m:"",w:[["mobiilinumber",""],["mobiiltelefon","mobile phone"]]},
+"mood":{m:"fashion",w:[["moodi","fashion/kind"],["moodne","modern"],["moodustama","to way"]]},
+"moos":{m:"jam",w:[["mootor","motor"],["mootorratas","motorcycle"]]},
+"muda":{m:"mud",w:[["mudane",""],["mudel",""]]},
+"mugav":{m:"comfortable",w:[["mugavalt","comfortable (under)"],["mugavus","comfort"]]},
+"mujal":{m:"elsewhere",w:[["mujale",""],["mujalt",""]]},
+"muld":{m:"mul",w:[["mulje","impression"],["mullune",""],["multifilm",""],["multikas",""]]},
+"mure":{m:"worry/concern",w:[["murelik","worried"],["muretsema","to worry"],["muretu","without worry"]]},
+"must":{m:"black",w:[["muster",""],["mustikas",""],["mustsõstar",""]]},
+"muu":{m:"other",w:[["muudatus",""],["muukeelne",""]]},
+"muusika":{m:"music",w:[["muusikakool",""],["muusikal",""]]},
+"muutma":{m:"to change",w:[["muutlik","to change -like"],["muutuma","to change"],["muutus","change"]]},
+"mälestus":{m:"memory/souvenir",w:[["mälestusmärk",""],["mäletama","to remember"]]},
+"mäng":{m:"game",w:[["mängija","player"],["mängima","to play"],["mänguasi","toy"],["mänguväljak","playground"]]},
+"märg":{m:"wet/sign",w:[["märgatavalt",""],["märts","March"]]},
+"märk":{m:"sign/mark",w:[["märkama","to notice"],["märkima","to note/mark"],["märkimisväärne","remarkable"],["märkus",""]]},
+"määrav":{m:"määr",w:[["määrama",""],["määrdunud",""],["määrima",""]]},
+"mõiste":{m:"mõist",w:[["mõistlik","reasonable"],["mõistma","to understand"],["mõistmine","to understand (n)"],["mõistus",""]]},
+"mõju":{m:"influence",w:[["mõjuma","to affect"],["mõjutama","to influence"]]},
+"mõni":{m:"some",w:[["mõnikord","sometimes"],["mõnus",""]]},
+"mõte":{m:"thought/idea",w:[["mõtisklema",""],["mõtlema","to think"],["mõtlemine","thinking"],["mõttetu","pointless"]]},
+"mööbel":{m:"furniture",w:[["mööbliese",""],["mööblipood",""]]},
+"müra":{m:"noise",w:[["mürgine","poisonous"],["müristama",""],["mürk",""]]},
+"müük":{m:"sale",w:[["müüja","seller"],["müüma","to sell"],["müür",""]]},
+"naer":{m:"laughter",w:[["naeratama",""],["naeratus","smile"],["naerma","to laugh"]]},
+"naiskoor":{m:"nais",w:[["naissugu",""],["naistearst",""],["naistepäev","Women's Day"]]},
+"nartsiss":{m:"nar",w:[["narkomaan",""],["narkootikum",""]]},
+"neli":{m:"four",w:[["nelikümmend",""],["nelinurkne",""],["nelisada",""],["neliteist",""]]},
+"neljas":{m:"fourth",w:[["nelja-aastane",""],["neljakesi",""],["neljakümnes",""],["neljandik","quarter"],["neljapäev","Thursday"],["neljateistkümnes",""],["neljatoaline",""]]},
+"nii":{m:"so/thus",w:[["niikuinii",""],["niimoodi",""],["niipalju",""],["niipea",""],["niiviisi",""]]},
+"niiske":{m:"niis",w:[["niisama",""],["niisiis",""],["niisugune",""]]},
+"nimel":{m:"in the name of",w:[["nimeline",""],["nimelt","namely"]]},
+"nimetus":{m:"title/name",w:[["nimekiri","list"],["nimetama","to name"]]},
+"nina":{m:"nose",w:[["ninasarvik",""],["ning",""]]},
+"noor":{m:"young",w:[["noormees","young man"],["nooruk",""],["noorus",""]]},
+"norm":{m:"standard/norm",w:[["normaalne","normal"],["normaalselt",""]]},
+"nädalalõpp":{m:"weekend",w:[["nädalapäev","weekday"],["nädalavahetus","weekend"]]},
+"nägemine":{m:"sight/vision",w:[["nägemiseni",""],["nägemist",""]]},
+"näit":{m:"example",w:[["näitama","to show"],["näiteks","for example"],["näitleja","actor"],["näitus","exhibition"]]},
+"nõu":{m:"advice",w:[["nõu andma",""],["nõu pidama",""],["nõue",""],["nõukogu","council"]]},
+"nõudma":{m:"to demand",w:[["nõudepesumasin",""],["nõudlik","demanding"],["nõudmine","demanding"]]},
+"nõus":{m:"agreeing",w:[["nõus olema",""],["nõusolek",""],["nõustama","to advise"],["nõustuma","to agree"]]},
+"olema":{m:"to be",w:[["olematu","without to be"],["olenema","to be"],["oletama","to be"]]},
+"olukord":{m:"situation",w:[["oluline","important"],["oluliselt","significantly"]]},
+"oma":{m:"own",w:[["omaette",""],["omakorda",""],["omaks võtma",""],["omama","to own"],["omane","own (adj)"],["omanik","owner"],["omavahel","among themselves"],["omavaheline","among themselves (adj)"]]},
+"onu":{m:"uncle",w:[["onupoeg",""],["onutütar",""]]},
+"ootama":{m:"to wait",w:[["ootamatu","unexpected"],["ootamatult","unexpected (adv)"]]},
+"organism":{m:"organis",w:[["organisatsioon",""],["organiseerima",""]]},
+"osa":{m:"part",w:[["osa võtma",""],["osakond","department"],["osavõtja",""],["osavõtt","participation"]]},
+"osalema":{m:"to participate",w:[["osaline","partial"],["osaliselt",""]]},
+"ost":{m:"purchase",w:[["ostja","buyer"],["ostma","to buy"],["ostmine","buying"]]},
+"ots":{m:"end/tip",w:[["otse",""],["otsene","direct"],["otsima","to search"],["otstarbekas",""],["otsus","decision"],["otsustama","to decide"]]},
+"otsa":{m:"end/tip",w:[["otsa saama","to run out"],["otsa vaatama",""],["otsas",""],["otsast",""]]},
+"paar":{m:"pair",w:[["paarkümmend",""],["paat",""]]},
+"pagar":{m:"paga",w:[["pagas","luggage"],["pagasiruum",""]]},
+"pahane":{m:"pahan",w:[["pahandama",""],["pahandus",""]]},
+"paik":{m:"place/spot",w:[["paika pidama",""],["paiknema","to be located"],["paiku",""]]},
+"paistma":{m:"to seem/shine",w:[["paigaldama","to install"],["paigutama",""],["paindlik",""]]},
+"pakk":{m:"package",w:[["pakkima","to pack"],["pakkuma","to offer"],["pakkumine","offer"]]},
+"pala":{m:"piece/morsel",w:[["palav",""],["palavik",""]]},
+"palk":{m:"salary",w:[["paljas",""],["palju","a lot"],["pall","ball"],["palsam",""],["paluma","to ask"],["palve","prayer"],["palvetama","to prayer"]]},
+"pangaarve":{m:"panga",w:[["pangaautomaat",""],["pangalaen",""]]},
+"pangakaart":{m:"bank card",w:[["pangakonto","bank account"],["pangakontor",""]]},
+"pank":{m:"bank",w:[["pankrot",""],["pankur",""]]},
+"pann":{m:"pan",w:[["panema","to put"],["pannkook",""],["panus",""],["panustama",""]]},
+"parandus":{m:"fix quality",w:[["parandama","to fix"],["paranema",""]]},
+"paras":{m:"para",w:[["paraad",""],["paragrahv",""],["paraku",""],["paratamatult",""]]},
+"parem":{m:"right/better",w:[["paremini","better"],["parempoolne","right-side"]]},
+"paremal":{m:"on the right",w:[["paremale",""],["paremalt","right/better (under)"]]},
+"park":{m:"park",w:[["parkima","to park"],["parkimisplats",""],["parkla","parking lot"]]},
+"part":{m:"duck",w:[["partei","party (political)"],["partii",""],["partner","partner"]]},
+"pasta":{m:"paste/pasta",w:[["pastakas",""],["pastapliiats",""]]},
+"pea":{m:"head",w:[["peaaegu","almost"],["peagi",""],["peavalu",""]]},
+"peal":{m:"",w:[["pealinn","capital city"],["pealkiri","title"],["pealuu",""]]},
+"peale":{m:"on top",w:[["peale hakkama",""],["peale tulema",""]]},
+"pealt":{m:"from above",w:[["pealt kuulama",""],["pealt nägema",""],["pealtvaataja",""]]},
+"peamine":{m:"main",w:[["peaminister",""],["peamiselt",""]]},
+"peatus":{m:"stop",w:[["peatama","to stop"],["peatoimetaja",""],["peatuma","to stop"]]},
+"pedaal":{m:"ped",w:[["pedagoog",""],["pediküür",""]]},
+"peen":{m:"fine/delicate",w:[["peenar","flowerbed"],["peenike",""]]},
+"pere":{m:"family",w:[["perearst",""],["pereliige",""],["peremees","host/landlord"],["perenaine","hostess"]]},
+"perekonnanimi":{m:"surname",w:[["perekonnaliige",""],["perekonnaseis",""]]},
+"pesa":{m:"pes",w:[["pesema","to wash"],["pessimist",""],["pessimistlik",""]]},
+"pesu":{m:"laundry/washing",w:[["pesula",""],["pesumasin","washing machine"],["pesupulber",""]]},
+"petma":{m:"pet",w:[["petersell",""],["pettuma",""],["pettus",""]]},
+"pidi":{m:"pid",w:[["pidama","to hold/must"],["pidev","constant"],["pidevalt","constantly"],["pidžaama",""]]},
+"pidu":{m:"party",w:[["pidulik",""],["pidulikult",""],["pidur","brake"],["pidurdama","to brake"]]},
+"pihta":{m:"pih",w:[["pihlakas",""],["pihta hakkama",""]]},
+"piir":{m:"border",w:[["piirama",""],["piirang",""],["piirivalve",""],["piirkond","area/region"]]},
+"piisav":{m:"to be enough (adj)",w:[["piisama","to be enough"],["piisavalt",""]]},
+"pikali":{m:"pika",w:[["pikaajaline",""],["pikalt",""]]},
+"pikk":{m:"long/tall",w:[["pikkune",""],["pikkus","length"]]},
+"piklik":{m:"pik",w:[["pikendama",""],["piknik",""]]},
+"pill":{m:"pill/reed",w:[["pildistama",""],["pilet","ticket"],["piletimüük",""],["pilt","picture"]]},
+"pilv":{m:"cloud",w:[["pilves",""],["pilvine",""],["pilvitu",""]]},
+"pind":{m:"surface",w:[["pindala","area (surface)"],["pink",""],["pintsak",""],["pintsel",""]]},
+"pinge":{m:"ping",w:[["pingutama",""],["pingutus",""]]},
+"pirn":{m:"pir",w:[["pirnipuu",""],["pirukas",""]]},
+"pisar":{m:"pis",w:[["pisike",""],["pisikene",""],["pisut",""]]},
+"plaan":{m:"plan",w:[["plaanima",""],["plaat",""]]},
+"plats":{m:"square/ground",w:[["plahvatus",""],["planeerima","to plan"],["plastiliin",""],["plastmass",""],["platvorm",""]]},
+"pliit":{m:"plii",w:[["pliiats","pencil"],["pliiatsiteritaja",""]]},
+"poliitik":{m:"politician",w:[["poliitika","politics"],["poliitiline","political"]]},
+"politsei":{m:"police",w:[["polikliinik",""],["politseinik","policeman"]]},
+"pool":{m:"half/side",w:[["poolsaar",""],["poolt","by/from"],["poolteist",""]]},
+"poola":{m:"",w:[["poolaasta",""],["poolakas",""]]},
+"poole":{m:"toward",w:[["pooleli","in progress"],["poolest","toward from"]]},
+"pori":{m:"por",w:[["porgand",""],["porine",""],["portugali",""],["portugallane",""]]},
+"positiivne":{m:"posit",w:[["positiivselt",""],["positsioon",""]]},
+"post":{m:"mail/post",w:[["postiindeks",""],["postiljon","postman"],["postmark",""]]},
+"postkast":{m:"mailbox",w:[["postkaart","postcard"],["postkontor","post office"]]},
+"praad":{m:"praa",w:[["praadima",""],["praam",""]]},
+"praht":{m:"pra",w:[["praegu","now"],["praegune","current"],["praktika","practice"],["praktiline","practical"],["prantslane",""],["prantsuse",""]]},
+"preili":{m:"pre",w:[["preemia",""],["president","president"],["pressima",""]]},
+"proov":{m:"test/rehearsal",w:[["proovikabiin",""],["proovima","to try"]]},
+"protsent":{m:"percent",w:[["protseduur",""],["protsess","process"]]},
+"proua":{m:"Mrs",w:[["probleem","problem"],["professionaalne",""],["professor","professor"],["programm","program"],["projekt","project"],["projektijuht",""],["prokurör",""],["pronks",""],["provints",""]]},
+"pruun":{m:"brown",w:[["prussakas",""],["pruukima",""]]},
+"psühholoog":{m:"psychologist",w:[["psühholoogia",""],["psühholoogiline",""]]},
+"pudel":{m:"bottle",w:[["pudeliavaja",""],["puder",""]]},
+"puhastus":{m:"clean (n)",w:[["puhastama","to clean"],["puhastamine","to clean (n)"],["puhastusvahend",""]]},
+"puhkema":{m:"puhke",w:[["puhkemaja",""],["puhkepäev","day off"]]},
+"puhul":{m:"puh",w:[["puhtalt",""],["puhtus",""],["puhuma",""]]},
+"purjus":{m:"pur",w:[["purikas",""],["purjetama",""],["purskkaev",""]]},
+"puu":{m:"tree/wood",w:[["puue",""],["puuk",""],["puuküte",""],["puur",""],["puus",""],["puutuma",""],["puuvili","fruit"],["puuvill",""]]},
+"puudu":{m:"",w:[["puudu jääma",""],["puudu olema",""],["puuduma","to be absent"],["puudus","shortage"],["puudust tundma",""],["puudutama","to be absent"]]},
+"päev":{m:"day",w:[["päevik","diary"],["päevitama",""]]},
+"päikeseline":{m:"sunny",w:[["päikeseloojang","sunset"],["päikesetõus","sunrise"]]},
+"päris":{m:"",w:[["pärima","to inherit/ask"],["pärinema","to along"],["päriselt","along (adv)"],["pärit olema",""],["päritolu","origin"]]},
+"pärn":{m:"linden",w:[["pärast","after"],["pärastlõunal",""]]},
+"pääsema":{m:"pääs",w:[["päästeamet",""],["päästma",""],["pääsuke",""]]},
+"põhi":{m:"bottom/main",w:[["põhiharidus",""],["põhikool",""],["põhiline","main/basic"],["põhiliselt",""],["põhinema","to north/base"],["põhiseadus",""]]},
+"põhimõte":{m:"principle",w:[["põhimõtteline",""],["põhimõtteliselt",""]]},
+"põhjal":{m:"based on",w:[["põhjalik",""],["põhjalikult",""]]},
+"põhjus":{m:"reason",w:[["põhjendama","to justify"],["põhjendus","justification"],["põhjustama","to reason"]]},
+"põld":{m:"field",w:[["põlema","to burn"],["põletik",""],["põlv","knee/generation"],["põlvkond","generation"]]},
+"põll":{m:"apron",w:[["põllumajandus",""],["põllumees",""]]},
+"pööre":{m:"pöör",w:[["pöörama",""],["pöörduma","to turn to"]]},
+"püha":{m:"holy/holiday",w:[["pühapäev","Sunday"],["pühendama",""],["pühkima",""]]},
+"püsti":{m:"upright/standing",w:[["püsti tõusma",""],["püstitama",""]]},
+"raamatupood":{m:"bookstore",w:[["raamatupidaja","accountant"],["raamatupidamine",""]]},
+"raha":{m:"money",w:[["rahakott","wallet"],["rahaline","money (adj)"],["rahastama","to money"]]},
+"rahu":{m:"peace",w:[["rahustama","to calm"],["rahutu",""]]},
+"rahul":{m:"satisfied",w:[["rahul olema",""],["rahuldama","to satisfy"],["rahulik",""],["rahulikult",""]]},
+"rahule":{m:"to peace",w:[["rahule jätma",""],["rahule jääma",""]]},
+"rahvuslik":{m:"national",w:[["rahvuslill",""],["rahvuslind",""]]},
+"rajama":{m:"to found/build",w:[["rajanema","to found"],["rajoon",""]]},
+"rand":{m:"beach/shore",w:[["range",""],["ranne",""]]},
+"raske":{m:"heavy/difficult",w:[["raskelt","heavy/difficult (adv)"],["raskus","difficulty/weight"]]},
+"rasv":{m:"fat/grease",w:[["rasvane",""],["rasvavaba",""]]},
+"raud":{m:"iron",w:[["raudne",""],["raudtee",""],["raudteejaam",""]]},
+"ravim":{m:"medicine",w:[["ravima","to treat/heal"],["ravimtee","medicine (road/tea)"]]},
+"reaalne":{m:"rea",w:[["reaalaine",""],["reageerima",""]]},
+"reguleerima":{m:"reg",w:[["registratuur",""],["registreerima",""]]},
+"reisija":{m:"traveler",w:[["reisima","to travel"],["reisisaatja",""]]},
+"rektor":{m:"rek",w:[["reklaam","advertisement"],["reklaamima","to ad's"]]},
+"ressurss":{m:"res",w:[["reserveerima",""],["restoran","restaurant"]]},
+"rida":{m:"row/line",w:[["ridaelamu",""],["ridamaja",""]]},
+"riideese":{m:"riide",w:[["riidekapp","wardrobe"],["riidepuu",""],["riidesse panema",""]]},
+"riie":{m:"cloth/fabric",w:[["riietus","clothing"],["riik","state/country"],["riiklik","national"],["riis",""],["riiul","shelf"],["riiv","cloth (adj)"]]},
+"riigikogu":{m:"parliament",w:[["riigiametnik","civil servant"],["riigieksam",""],["riigipüha","national holiday"]]},
+"rikki":{m:"rikk",w:[["rikkalik","to break -like"],["rikkis",""],["rikkuma","to break/violate"],["rikkus","wealth"]]},
+"ring":{m:"ring/circle",w:[["ringi jooksma",""],["ringi käima",""]]},
+"rippuma":{m:"rip",w:[["ripsmed",""],["ripsmetušš",""],["riputama",""]]},
+"rist":{m:"cross",w:[["risti",""],["ristima",""],["ristmik",""]]},
+"rohi":{m:"grass/medicine",w:[["roheline","green"],["rohkem","more"]]},
+"rong":{m:"train",w:[["rongijaam",""],["ronima","to climb"]]},
+"roog":{m:"dish",w:[["rool","steering wheel"],["roomama",""],["roos",""],["roosa","pink"],["rootsi",""],["rootslane",""]]},
+"rumal":{m:"stupid/foolish",w:[["rumalus",""],["rumeenlane",""]]},
+"ruum":{m:"room/space",w:[["ruuduline",""],["ruutmeeter",""]]},
+"rõõmus":{m:"happy/joyful",w:[["rõõmustama","to make happy"],["rõõmustav","to delight (adj)"]]},
+"saag":{m:"saa",w:[["saabas","boot"],["saabuma","to arrive"],["saade","show/broadcast"],["saadik","representative"],["saaja","to get/receive (person)"],["saak","catch/harvest"],["saal","hall"],["saama","to get/can"],["saar",""],["saavutama","to achieve"],["saavutus","achievement"]]},
+"saatja":{m:"sender",w:[["saatkond",""],["saatma","to send"],["saatus","to get/receive (n)"]]},
+"sada":{m:"hundred",w:[["sadakond",""],["sadam","port"],["sadama","to rain"]]},
+"sage":{m:"frequent",w:[["sagedamini",""],["sageli","often"]]},
+"saksa":{m:"saks",w:[["saksakeelne",""],["sakslane",""],["saksofon",""]]},
+"salat":{m:"sala",w:[["saladus",""],["salaja",""],["salajane","secret (adj)"],["salasõna",""]]},
+"salv":{m:"ointment/drawer",w:[["salvestama",""],["salvrätt",""]]},
+"sama":{m:"same",w:[["samas",""],["samasugune",""]]},
+"sarnane":{m:"similar",w:[["sarnanema",""],["sarnaselt",""]]},
+"seadus":{m:"law",w:[["seadusevastane",""],["seaduslik","legal"]]},
+"seal":{m:"there",w:[["sealhulgas","including"],["sealiha",""],["sealne","local"],["sealpool",""],["sealsamas",""],["sealt","from there"],["sealtpoolt",""]]},
+"seas":{m:"sea",w:[["seanss",""],["seapraad",""],["seast",""]]},
+"see":{m:"this/that",w:[["seebiooper",""],["seekord","this time"],["seekordne","this time (adj)"],["seelik",""],["seen",""],["seep",""],["seepärast",""],["seeria",""]]},
+"sees":{m:"inside",w:[["seesama",""],["seespool",""],["seest",""],["seestpoolt",""]]},
+"segama":{m:"to mix/disturb",w:[["segadus","to mix/disturb quality"],["segamini",""],["segane","to mix/disturb (adj)"]]},
+"seis":{m:"state/condition",w:[["seisma","to stand"],["seisnema","to state"]]},
+"seisund":{m:"condition/state",w:[["seisukoht",""],["seisukord","condition"]]},
+"seitse":{m:"seven",w:[["seitsekümmend",""],["seitsesada",""],["seitseteist",""]]},
+"seitsmes":{m:"seitsme",w:[["seitsmekümnes",""],["seitsmeteistkümnes",""]]},
+"seks":{m:"sek",w:[["sekkuma",""],["sekretär",""],["seksuaalne",""],["sekund","second"]]},
+"selg":{m:"back",w:[["selge","clear"],["selgelt","clearly"],["selgitama","to explain"],["selgitus","explanation"],["selgroog",""],["selguma",""],["selgus",""]]},
+"selts":{m:"sel",w:[["seletama",""],["seletus",""],["seljanka",""],["seljavalu",""],["sellepärast","therefore"],["selline","such"],["seltskond","company/group"]]},
+"seni":{m:"so far/until now",w:[["senine",""],["senini",""]]},
+"sepp":{m:"sep",w:[["sepik",""],["september","September"]]},
+"side":{m:"communication",w:[["sidrun",""],["siduma",""],["sidur",""]]},
+"siga":{m:"sig",w:[["sigaret",""],["signaal",""]]},
+"siia":{m:"sii",w:[["siiani",""],["siid",""],["siil",""],["siis","then"],["siiski","however/still"],["siit","from here"]]},
+"siin":{m:"here",w:[["siinjuures",""],["siinne","here (adj)"],["siinpool",""],["siinsamas",""]]},
+"sild":{m:"bridge",w:[["sile",""],["silt","sign"]]},
+"silmaarst":{m:"",w:[["silma paistma",""],["silma torkama",""],["silmas pidama",""]]},
+"sina":{m:"you",w:[["sinep",""],["sinilill",""],["sinine","blue"],["sink",""],["sinna",""],["sinnapoole",""]]},
+"sisse":{m:"inside",w:[["sisseastumiseksam",""],["sisseost",""],["sissepoole",""],["sissepääs",""],["sissetulek","income"]]},
+"sisse saama":{m:"",w:[["sisse lülitama",""],["sisse magama",""],["sisse murdma",""]]},
+"sisu":{m:"content",w:[["sisaldama",""],["sisenema",""],["sisuliselt",""]]},
+"soo":{m:"swamp/gender",w:[["soojus",""],["sool","salt"],["soolane","salty"],["sooritama",""]]},
+"soodne":{m:"sood",w:[["soodusmüük",""],["soodustus",""]]},
+"soome":{m:"Finnish",w:[["soomlane","Finn"],["soomlanna",""]]},
+"soovitus":{m:"recommendation",w:[["soovitaja","to wish person"],["soovitama","to recommend"]]},
+"spordiala":{m:"sport discipline",w:[["spordihoone",""],["spordikott",""],["spordisaal","sports hall"],["spordivõistlus",""]]},
+"sport":{m:"sport",w:[["sportlane","athlete"],["sportlik","sporty"]]},
+"staadion":{m:"stadium",w:[["stabiilne",""],["standart",""],["startima",""],["statistika",""]]},
+"stress":{m:"str",w:[["strateegiline",""],["struktuur",""]]},
+"suhe":{m:"relationship",w:[["suhkrutoos",""],["suhkur",""]]},
+"suhtes":{m:"suhte",w:[["suhteline",""],["suhteliselt",""]]},
+"suhtlus":{m:"communication",w:[["suhtlema","to communicate"],["suhtlemine","communication"]]},
+"suitsune":{m:"suitsu",w:[["suitsupääsuke",""],["suitsuvorst",""]]},
+"sulama":{m:"sula",w:[["sularaha",""],["sularahaautomaat",""],["sulatama",""]]},
+"sulg":{m:"feather/pen",w:[["sulgema","to close"],["sulgpall",""]]},
+"surm":{m:"death",w:[["surema","to die"],["surnud",""],["surnukeha",""],["suruma",""]]},
+"suu":{m:"mouth",w:[["suuline",""],["suunama","to direct"],["suund","direction"],["suupiste",""],["suutma","to be able"]]},
+"suurenema":{m:"",w:[["suurendama","to enlarge"],["suurepärane","excellent"],["suurepäraselt",""]]},
+"suusk":{m:"suus",w:[["suusataja",""],["suusatama",""]]},
+"suvi":{m:"summer",w:[["suvila","summer house"],["suvine","summer (adj)"]]},
+"säär":{m:"sää",w:[["sääsk",""],["säästma",""]]},
+"sõbralik":{m:"friendly",w:[["sõbranna","female friend"],["sõbratar",""]]},
+"sõda":{m:"war",w:[["sõdima",""],["sõdur","soldier"]]},
+"sõiduk":{m:"vehicle",w:[["sõiduauto",""],["sõiduplaan","timetable"],["sõidutama",""],["sõidutee","road"]]},
+"sõit":{m:"ride",w:[["sõitja","to drive/ride (person)"],["sõitma","to drive"]]},
+"sõltuma":{m:"to depend",w:[["sõltumatu","independent"],["sõltuvalt","depending on"]]},
+"sõna":{m:"word",w:[["sõna kuulama",""],["sõnaraamat","dictionary"]]},
+"söök":{m:"dish",w:[["söögituba","dining room"],["söökla",""],["sööma","to eat"],["söötma",""]]},
+"süda":{m:"heart",w:[["südalinn","city center"],["südaöö","heart (night)"]]},
+"sügav":{m:"deep",w:[["sügavalt","deeply"],["sügavkülmik",""],["sügavus",""]]},
+"sügis":{m:"autumn",w:[["sügisene","autumnal"],["sügiskuu","autumn (month/moon)"]]},
+"sünd":{m:"birth/event",w:[["sündima","to be born"],["sündmus","event"]]},
+"sünnikoht":{m:"sünni",w:[["sünniaasta",""],["sünnikuupäev",""],["sünnitama","to give birth"],["sünnitunnistus",""]]},
+"sünnipaik":{m:"sünnip",w:[["sünnipäev","birthday"],["sünnipäevalaps",""]]},
+"süüdi":{m:"guilty",w:[["süüdistama","to accuse"],["süüdistus",""]]},
+"taas":{m:"again",w:[["taasiseseisvuspäev",""],["taaskasutus",""]]},
+"taga":{m:"behind",w:[["tagajärg",""],["tagamõte",""],["tagant",""],["tagatis",""]]},
+"taga ajama":{m:"taga ",w:[["taga otsima",""],["taga rääkima",""]]},
+"tagasi võtma":{m:"",w:[["tagasi astuma",""],["tagasi lükkama",""]]},
+"taha":{m:"tah",w:[["tahe",""],["tahke",""],["tahtma","to want"]]},
+"taim":{m:"tai",w:[["taimestik",""],["tainas",""]]},
+"takso":{m:"tak",w:[["takistama",""],["takistus",""],["taksojuht",""],["taktika","tactics"]]},
+"tald":{m:"sole",w:[["taldrik",""],["tallinlane",""],["talong",""],["talu",""],["talunik",""]]},
+"talv":{m:"winter",w:[["talvekuu",""],["talvine","winter (adj)"]]},
+"tantsija":{m:"dancer",w:[["tantsijanna",""],["tantsima","to dance"]]},
+"taoline":{m:"tao",w:[["taotlema",""],["taotlus",""]]},
+"tark":{m:"wise",w:[["tarkus","wisdom"],["tarkvara","software"]]},
+"tarvis":{m:"tar",w:[["tarbima",""],["tarretis",""]]},
+"tasa":{m:"quietly/slowly",w:[["tasakaal",""],["tasakaalukas",""],["tasand",""],["tasane",""]]},
+"tase":{m:"level",w:[["tasku",""],["tass",""]]},
+"tasu":{m:"fee",w:[["tasuline","paid (adj)"],["tasuma","to pay"],["tasuta","free (of charge)"]]},
+"tava":{m:"custom/usual",w:[["tavaline","usual/ordinary"],["tavaliselt","usually"],["tavapärane",""]]},
+"teade":{m:"message/notice",w:[["teada andma",""],["teada saama",""],["teadma","to know"],["teadmine","knowledge"],["teadus","science"],["teaduslik","scientific"]]},
+"teadlik":{m:"aware",w:[["teadlane","scientist"],["teadlikult","message (adv)"]]},
+"teatav":{m:"teat",w:[["teatama",""],["teater","theater"],["teatud",""]]},
+"tee":{m:"road/tea",w:[["teekann",""],["teekond","journey"],["teel",""],["teema","topic"]]},
+"teenima":{m:"to earn/serve",w:[["teenindama","to serve"],["teenindus","service"]]},
+"tegelev":{m:"to deal with (adj)",w:[["tegelane","character"],["tegelema","to deal with"]]},
+"tegelik":{m:"to do/make -like",w:[["tegelikkus","reality"],["tegelikult","to do/make (adv)"]]},
+"tegema":{m:"to do/make",w:[["tegevus","activity/action"],["tegevusala","activity (area)"]]},
+"tegu":{m:"deed/action",w:[["tegija",""],["tegutsema",""]]},
+"tehnika":{m:"tehn",w:[["tehniline",""],["tehnoloogia",""]]},
+"teie":{m:"tei",w:[["teine","second/other"],["teineteise",""]]},
+"teiseks":{m:"teis",w:[["teisipäev","Tuesday"],["teisiti",""],["teismeline",""],["teistsugune",""]]},
+"tekk":{m:"blanket",w:[["tekkima",""],["tekkimine",""]]},
+"tekst":{m:"text",w:[["tekikott",""],["tekitama","to cause/create"],["teksad",""]]},
+"telefon":{m:"phone",w:[["telefonikõne",""],["telefoninumber","phone number"]]},
+"teler":{m:"tele",w:[["telekanal",""],["telekas",""],["televiisor","television"]]},
+"tellija":{m:"to order (person)",w:[["tellima","to order"],["tellimus","order"]]},
+"tema":{m:"tem",w:[["temperatuur","temperature"],["tempo",""]]},
+"tere":{m:"ter",w:[["terav",""],["territoorium",""],["terrorist",""]]},
+"tervis":{m:"health",w:[["tervislik","healthy"],["tervist",""]]},
+"tihe":{m:"tih",w:[["tihane",""],["tihedalt",""],["tihti",""]]},
+"tiib":{m:"tii",w:[["tiiger",""],["tiitel",""]]},
+"toetus":{m:"toet",w:[["toetaja",""],["toetama",""]]},
+"toimetus":{m:"toimet",w:[["toimetaja",""],["toimetama","to manage/edit"]]},
+"toit":{m:"food",w:[["toiduaine","food product"],["toidupood",""],["toitma","to food"]]},
+"too":{m:"that (distant)",w:[["toode","product"],["tookord",""],["tool","chair"],["tooma","to bring"],["toomingas",""],["toon",""]]},
+"tootja":{m:"producer",w:[["tootma","to produce"],["tootmine","production"]]},
+"tore":{m:"nice/great",w:[["torm","storm"],["tormine","nice (n)"],["torn","tower"],["tort",""],["toru",""]]},
+"trahv":{m:"tra",w:[["traditsioon","tradition"],["traditsiooniline",""],["traktor",""],["tramm",""],["transport",""]]},
+"trenn":{m:"training",w:[["treener","trainer"],["treening","training"],["trepikoda",""],["trepp","stairs"]]},
+"triikima":{m:"triik",w:[["triikimislaud",""],["triikraud",""]]},
+"trikk":{m:"trik",w:[["trikoo",""],["trikotaaž",""]]},
+"tuba":{m:"room",w:[["tubli",""],["tublisti",""]]},
+"tugev":{m:"strong",w:[["tugevalt","strong (under)"],["tugevasti",""],["tugevdama","to strengthen"],["tugevus",""]]},
+"tulek":{m:"arrival",w:[["tulekahju",""],["tulema","to come"],["tulemus","result"],["tulenema","to come"],["tuletõrje","fire brigade"],["tuletõrjuja",""],["tulevane",""],["tulevik","future"]]},
+"tuli":{m:"fire",w:[["tuline","fire (adj)"],["tulistama","to fire"]]},
+"tulu":{m:"income",w:[["tuludeklaratsioon","tax return"],["tulumaks","income tax"]]},
+"tund":{m:"hour/lesson",w:[["tundlik","sensitive"],["tundma","to feel/know"],["tundmatu","unknown"],["tunduma",""]]},
+"tunne":{m:"feeling",w:[["tunnel",""],["tunnistaja","to confess (person)"],["tunnistus","certificate"],["tunnus",""],["tunnustama",""]]},
+"turg":{m:"market",w:[["turism","tourism"],["turist","tourist"],["turniir",""]]},
+"turvaline":{m:"safe/secure",w:[["turvalisus","safety"],["turvamees",""]]},
+"tuttav":{m:"tut",w:[["tuttavaks saama",""],["tutvuma","to get acquainted"],["tutvustama","to introduce"]]},
+"tädi":{m:"aunt",w:[["tädipoeg",""],["täditütar",""]]},
+"tähelepanu":{m:"attention",w:[["tähele panema",""],["tähelepanelik",""]]},
+"täht":{m:"star/letter",w:[["tähtaeg",""],["tähtajaline",""],["tähtis","important"],["tähtpäev","anniversary"],["tähtsus",""]]},
+"täi":{m:"louse",w:[["täide minema",""],["täide viima",""],["täitma","to fill/fulfill"]]},
+"täielik":{m:"complete/total",w:[["täielikult",""],["täiesti",""]]},
+"täis":{m:"full",w:[["täiskasvanu","adult"],["täiskasvanud",""]]},
+"täna":{m:"today",w:[["tänama","to thank"],["tänane",""],["tänapäev",""],["tänapäevane",""],["tänaseks",""],["tänav","street"],["tänavune",""]]},
+"täpp":{m:"täp",w:[["täpiline",""],["täpne",""],["täpselt",""],["täpsustama",""]]},
+"tõend":{m:"tõen",w:[["tõendama","to prove"],["tõenäoline",""],["tõenäoliselt",""]]},
+"tõesti":{m:"really",w:[["tõeline","real/true"],["tõeliselt",""],["tõepoolest",""]]},
+"tõsi":{m:"truth",w:[["tõsiasi","truth (thing)"],["tõsine","serious"],["tõsiselt","seriously"]]},
+"tõug":{m:"tõu",w:[["tõus","rise"],["tõusma","to rise"]]},
+"töö":{m:"work",w:[["tööaeg","working hours"],["tööandja","employer"],["tööintervjuu",""],["tööjõud","workforce"],["tööpuudus",""],["tööpäev","workday"],["tööriist",""],["töörühm",""],["tööstus",""],["tööülesanne",""]]},
+"töökas":{m:"hard-working",w:[["töökaaslane","colleague"],["töökogemus","work experience"],["töökoht","workplace"],["töökuulutus",""]]},
+"tööline":{m:"worker",w:[["tööleping","employment contract"],["tööluba",""]]},
+"töötaja":{m:"employee",w:[["töötama","to work"],["töötasu",""]]},
+"uisutaja":{m:"uisuta",w:[["uisutama",""],["uisutamine",""]]},
+"ujuma":{m:"ujum",w:[["ujumispüksid",""],["ujumisriided",""]]},
+"uni":{m:"sleep",w:[["unine","sleep (adj)"],["unistama","to dream"],["unistus","dream"]]},
+"usk":{m:"faith/belief",w:[["usklik",""],["uskuma","to believe"],["uskumatu",""]]},
+"uuesti":{m:"again",w:[["uuendama","to renew"],["uuendus","renewal"]]},
+"uurima":{m:"to investigate",w:[["uurimus",""],["uuring","research/study"]]},
+"vaatama":{m:"to watch",w:[["vaatamata",""],["vaatamisväärsus","sight/attraction"]]},
+"vaba":{m:"free",w:[["vabaabielu",""],["vabadus","freedom"],["vabalt","freely"],["vabariik","republic"],["vabatahtlik","voluntary"],["vabatahtlikult",""]]},
+"vabandus":{m:"apology",w:[["vabandama","to apologize"],["vabandust","sorry"]]},
+"vaev":{m:"vae",w:[["vaene","poor"],["vaenlane",""],["vaesus",""],["vaevalt",""]]},
+"vahe":{m:"difference",w:[["vaheaeg","break"],["vahend","means/tool"],["vahendusel",""],["vahepeal",""],["vahest","perhaps"]]},
+"vahele":{m:"difference to",w:[["vahele jääma",""],["vahele segama",""]]},
+"vahetus":{m:"exchange/shift",w:[["vahetama","to exchange"],["vahetund","hour/lesson of difference"]]},
+"vaht":{m:"vah",w:[["vahukoor",""],["vahva",""]]},
+"vaid":{m:"but/only",w:[["vaidlema","to argue"],["vaidlus","argument"]]},
+"vaikne":{m:"quiet",w:[["vaikima","to be silent"],["vaikselt","wax (adv)"],["vaikus","silence"]]},
+"vaim":{m:"spirit/mind",w:[["vaimne","mental/spiritual"],["vaimselt",""]]},
+"vaip":{m:"vai",w:[["vaieldav",""],["vait",""]]},
+"vaja":{m:"needed/necessary",w:[["vajadus","need"],["vajalik","necessary"],["vajalikkus","necessary (where)"],["vajama","to need"]]},
+"valama":{m:"val",w:[["valamu",""],["valjusti",""],["vallaline","municipality's (adj)"]]},
+"vald":{m:"municipality",w:[["valdaja","wrong/lie person"],["valdama","to master"],["valdkond","field"]]},
+"vale":{m:"wrong/lie",w:[["valesti",""],["valetama","to wrong/lie"]]},
+"valge":{m:"white",w:[["valgevenelane",""],["valgus","light"],["valgusfoor",""]]},
+"vali":{m:"loud/strict",w:[["valija","to choose (person)"],["valik",""],["valitsema","to govern"],["valitsus","government"]]},
+"valima":{m:"to choose",w:[["valimised","elections"],["valimiskampaania",""]]},
+"valmis":{m:"ready",w:[["valmis saama",""],["valmistama","to prepare"],["valmistuma","to prepare oneself"]]},
+"valu":{m:"pain",w:[["valus",""],["valutama","to pain"],["valuuta","currency"]]},
+"valve":{m:"valv",w:[["valvama",""],["valvur",""]]},
+"vana":{m:"old",w:[["vana-aasta",""],["vanaema","grandmother"],["vanaisa","grandfather"],["vanalinn",""],["vanamees",""],["vanaonu",""],["vanasti",""],["vanasõna",""],["vanatädi",""],["vanavanem",""]]},
+"vang":{m:"van",w:[["vanemad",""],["vangla",""],["vanker",""],["vann",""],["vannituba",""],["vanus","age"]]},
+"vara":{m:"early/property",w:[["varahommik",""],["varajane",""],["varane",""],["varas",""],["varastama",""]]},
+"vari":{m:"var",w:[["varblane",""],["varem","earlier"],["vares",""],["vargus","theft"],["variant",""],["varsti","soon"],["varvas",""]]},
+"vasak":{m:"left (direction)",w:[["vasakpoolne",""],["vasakul",""]]},
+"vastas":{m:"vasta",w:[["vastama","to answer"],["vastane","opponent"],["vastav","corresponding"]]},
+"vastu":{m:"against",w:[["vastuolu",""],["vastus","answer"],["vastutav",""],["vastuvõtt","reception"]]},
+"vastu võtma":{m:"",w:[["vastu hakkama",""],["vastu minema",""],["vastu pidama",""],["vastu tulema",""],["vastu vaidlema",""]]},
+"vastupidi":{m:"",w:[["vastupidav","durable"],["vastupidine",""]]},
+"veel":{m:"still/more",w:[["veelgi",""],["veelkord",""]]},
+"veetma":{m:"vee",w:[["veebipood",""],["veebruar","February"],["veekogu",""],["veemõõtja",""],["veerand",""]]},
+"vein":{m:"vei",w:[["veider",""],["veidi",""],["veiseliha",""]]},
+"vene":{m:"Russian",w:[["venekeelne",""],["venelane","Russian person"],["venelanna",""]]},
+"veri":{m:"blood",w:[["verivorst",""],["versioon",""]]},
+"vesi":{m:"water",w:[["vestlema",""],["vestlus",""]]},
+"viha":{m:"anger",w:[["vihane","angry"],["vihaselt","anger (adv)"],["vihastama","to anger"]]},
+"vihmane":{m:"",w:[["vihmamantel",""],["vihmauss",""],["vihmavari","umbrella"]]},
+"viies":{m:"viie",w:[["viiekorruseline",""],["viiekümnes",""],["viiendik",""],["viieteistkümnes",""]]},
+"viik":{m:"vii",w:[["viibima",""],["viima","to take/carry"],["viimane","last"],["viirus",""],["viitenumber",""],["viitsima",""],["viiul",""],["viivis",""]]},
+"viin":{m:"vodka/spirits",w:[["viiner",""],["viineripirukas",""]]},
+"viis":{m:"way/five",w:[["viisa",""],["viisakas","polite"],["viiskümmend",""],["viissada",""],["viisteist",""]]},
+"vili":{m:"grain/fruit",w:[["vildikas",""],["vilets",""],["vill","wool"],["villane","grain/fruit person"],["viltpliiats",""]]},
+"vist":{m:"vis",w:[["visiit","visit"],["viskama",""]]},
+"voodi":{m:"bed",w:[["voodipesu",""],["voolama",""]]},
+"vorm":{m:"vor",w:[["vormistama",""],["vorst",""]]},
+"vähem":{m:"less",w:[["vähemalt","at least"],["vähemus",""]]},
+"vähene":{m:"vähen",w:[["vähendama","to reduce"],["vähenema",""]]},
+"välismaa":{m:"abroad",w:[["välismaalane","foreigner"],["välismaine","abroad (adj)"]]},
+"välja":{m:"out",w:[["väljaanne","publication"],["väljak","square/field"],["väljakutse","challenge"],["väljaminek","expense"],["väljapoole","outward"],["väljapääs",""],["väljavõte","excerpt/statement"]]},
+"välja andma":{m:"to publish",w:[["välja arvutama",""],["välja astuma",""]]},
+"välja jätma":{m:"to leave out",w:[["välja langema","to fall out"],["välja lülitama","to switch off"],["välja nägema","to look (like)"],["välja näitama","to show"],["välja otsima","to look up"],["välja pakkuma","to offer"],["välja pressima","to squeeze out"],["välja saatma","to send off"],["välja surema","to die out"],["välja uurima","to investigate"],["välja valima","to select"],["välja viskama","to throw out"],["välja ütlema","to say/pronounce"],["välja üürima","to rent out"]]},
+"välja kutsuma":{m:"to call out",w:[["välja kujunema",""],["välja kuulutama",""]]},
+"välja müüma":{m:"to sell out",w:[["välja magama",""],["välja mõtlema","to think up"]]},
+"välja tooma":{m:"to bring out",w:[["välja tegema",""],["välja tulema",""],["välja tõmbama",""]]},
+"väljas":{m:"field having",w:[["väljaspool","outside"],["väljast","out from"],["väljastpoolt",""]]},
+"värvima":{m:"to paint/dye",w:[["värviline",""],["värvipliiats",""]]},
+"või":{m:"or/butter",w:[["võib-olla",""],["võileib",""],["võilill",""]]},
+"võim":{m:"power",w:[["võime",""],["võimeline","capable"],["võimla",""]]},
+"võima":{m:"",w:[["võimalik","possible"],["võimalus","opportunity"],["võimas",""],["võimatu","impossible"]]},
+"võistlus":{m:"competition",w:[["võistleja","to compete (person)"],["võistlema","to compete"]]},
+"võit":{m:"victory",w:[["võitja","winner"],["võitlema","to victory"],["võitlus","fight"],["võitma","to win"]]},
+"võrdne":{m:"equal",w:[["võrdlema","to compare"],["võrdlus","comparison"],["võrdselt","equally"]]},
+"võõras":{m:"stranger",w:[["võõrkeel",""],["võõrkeelne",""]]},
+"ära elama":{m:"ära ",w:[["ära arvama",""],["ära eksima",""],["ära hoidma",""],["ära jätma",""],["ära jääma",""],["ära kuluma","to wear out"],["ära leppima",""],["ära maksma",""],["ära minema","to leave"],["ära ootama",""],["ära põlema",""],["ära viskama",""],["ära võtma",""],["ära õppima","to learn (completely)"],["ära ütlema","to cancel/say no"]]},
+"ära tegema":{m:"to do/accomplish",w:[["ära teenima",""],["ära tulema",""],["ära tundma","to recognize"]]},
+"äri":{m:"business",w:[["äriklass",""],["äriklient",""],["ärimees","businessman"]]},
+"äär":{m:"edge/border",w:[["äärde",""],["äärmiselt",""]]},
+"ääres":{m:"ääre",w:[["äärelinn",""],["äärest",""]]},
+"õhtu":{m:"evening",w:[["õhtune","evening (adj)"],["õhtusöök","dinner"],["õhtuti",""]]},
+"õige":{m:"right/correct",w:[["õigemini",""],["õigesti","correctly"],["õigeusk",""],["õigeusklik",""]]},
+"õigus":{m:"right/law",w:[["õiglane","fair/just"],["õigustama","to justify"]]},
+"õmblus":{m:"sewing",w:[["õmbleja","to sew (person)"],["õmblema","to sew"],["õmblusmasin",""]]},
+"õnnetu":{m:"",w:[["õnnelik","happy"],["õnnelikult",""],["õnnestuma","to succeed"],["õnnetus","accident"]]},
+"õnnitlus":{m:"congratulation",w:[["õnnitlema",""],["õnnitluskaart",""]]},
+"õpetus":{m:"teaching",w:[["õpetaja","teacher"],["õpetama","to teach"]]},
+"õpik":{m:"textbook",w:[["õpilane","student"],["õpilaspilet",""],["õpingud",""]]},
+"õppetöö":{m:"õppe",w:[["õppeaasta",""],["õppejõud","lecturer"],["õppelaen",""],["õppemaks","tuition"],["õppeprogramm",""],["õppetükk",""]]},
+"õunapuu":{m:"",w:[["õunakook",""],["õunamahl",""]]},
+"üheksa":{m:"nine",w:[["üheksas","ninth"],["üheksasada",""],["üheksateist",""],["üheksateistkümnes",""]]},
+"üheksakümnes":{m:"",w:[["üheksakorruseline",""],["üheksakümmend",""]]},
+"ühendus":{m:"connection",w:[["ühesugune",""],["ühesuunaline",""],["üheteistkümnes",""],["ühetoaline",""],["ühevärviline",""]]},
+"ühine":{m:"common/joint",w:[["ühinema","to unite"],["ühing",""]]},
+"ühiskond":{m:"society",w:[["ühiselamu",""],["ühiskondlik","social"],["ühistransport","public transport"]]},
+"üks":{m:"one",w:[["ükssada",""],["üksteise",""],["üksteist",""]]},
+"üksi":{m:"",w:[["üksik","single/lonely"],["üksinda","alone"]]},
+"ükski":{m:"",w:[["ükskord",""],["ükskõik",""],["ükskõikne",""]]},
+"ülal":{m:"above/upstairs",w:[["ülal pidama",""],["ülalpool",""],["ülaltpoolt",""]]},
+"üldse":{m:"üld",w:[["üldine","general"],["üldiselt","generally"],["üldlaulupidu",""]]},
+"üle":{m:"over/across",w:[["üleeile",""],["ülehomme",""],["ülekanne","transfer"],["ülekäigurada",""],["üleujutus",""]]},
+"üle andma":{m:"",w:[["üle elama",""],["üle hindama",""],["üle jääma",""],["üle kandma",""],["üle kuulama",""],["üle minema",""],["üle saama",""]]},
+"üle viima":{m:"",w:[["üle vaatama",""],["üle võtma",""]]},
+"ülejäänu":{m:"",w:[["ülejärgmine",""],["ülejäänud","remaining"]]},
+"ülemus":{m:"",w:[["ülemaailmne",""],["ülemine","upper"]]},
+"üles":{m:"up",w:[["ülesanne","task"],["ülespoole",""],["ülesõidukoht",""]]},
+"üles kasvama":{m:"üles k",w:[["üles kasvatama",""],["üles kirjutama","to write down"],["üles kutsuma",""]]},
+"üles leidma":{m:"üles l",w:[["üles laadima",""],["üles lugema",""]]},
+"üles otsima":{m:"üles ",w:[["üles ehitama",""],["üles panema","to set up"],["üles tunnistama",""],["üles tõusma",""],["üles äratama",""],["üles ärkama",""]]},
+"üleval":{m:"above/upstairs",w:[["üleval pidama",""],["ülevalt","from above"]]},
+"ülikond":{m:"suit",w:[["ülikool","university"],["ülimalt",""],["üliõpilane","university student"]]},
+"üllatus":{m:"surprise",w:[["üllatuma",""],["üllatunud",""]]},
+"ümber ajama":{m:"",w:[["ümber istuma",""],["ümber jutustama",""],["ümber lükkama",""],["ümber mõtlema",""],["ümber pöörama",""],["ümber sõnastama",""],["ümber tegema",""]]},
+"üür":{m:"rent",w:[["üürima","to rent"],["üürnik",""]]},
+},
+categories:{
+"Asesõnad":{m:"Pronouns",w:[["kumb",""],["kumbki",""],["me",""],["mitu","several"],["mõlemad",""],["nad",""],["need",""],["nemad",""],["sa",""],["ta",""],["te",""],["terve","healthy/whole"]]},
+"Hüüdsõnad":{m:"Interjections",w:[["aitäh","thanks"],["hüvasti",""],["okei","okay"]]},
+"Järgarvsõnad":{m:"Ordinals",w:[["kolmeteistkümnes",""]]},
+"Kaassõnad":{m:"Postpositions",w:[["enne","before"],["kaugusel",""],["kõrval","beside"],["kõrvalt","ear (under)"],["mööda","past/along"],["seoses",""],["tänu",""],["tõttu",""],["vahel","sometimes"],["väel",""],["ümber","around"]]},
+"Lühendid":{m:"Abbreviations",w:[["CD","CD"],["DVD","DVD"],["SMS","text message"],["WC","toilet"],["jne",""],["jt",""],["vms",""]]},
+"Muutumatud":{m:"Indeclinables",w:[["araabia","Arabic"],["balti","Baltic"],["heebrea",""],["hispaania","Spanish"],["itaalia","Italian"],["leedu",""],["läti",""],["norra",""],["taani",""],["ukraina",""]]},
+"Määrsõnad A-K":{m:"Adverbs A-K",w:[["absoluutselt","absolutely"],["ah","oh"],["alles","still"],["ammu","long ago"],["edaspidi","in future"],["eile","yesterday"],["endiselt","still"],["homme","tomorrow"],["hästi","well"],["iialgi",""],["ikka","still/always"],["ikkagi",""],["ju",""],["juba",""],["just",""],["järele",""],["ka",""],["kas",""]]},
+"Määrsõnad K-L":{m:"Adverbs K-L",w:[["kasvõi",""],["kenasti",""],["kihlatud",""],["kohe","immediately"],["korraga",""],["korraks",""],["kuhu","where to"],["kuhugi",""],["kus","where"],["kuskil",""],["kõige","most"],["kõigepealt",""],["kõvasti","hard/loudly"],["lahti","open"],["laiali",""],["laialt","widely"],["las",""],["lihtsalt","simply"]]},
+"Määrsõnad L-R":{m:"Adverbs L-R",w:[["lokkis",""],["lukku","locked"],["maha","down"],["meelsasti",""],["miks",""],["mitte",""],["muidu","otherwise"],["muidugi",""],["muuseas",""],["natuke","a little"],["natukene","a little bit"],["noh",""],["nüüd","now"],["ometi","still/yet"],["pehmelt",""],["pigem",""],["ruttu",""],["rõõmsalt","joyfully"]]},
+"Määrsõnad S-Ü":{m:"Adverbs S-Ü",w:[["samuti","also"],["segi",""],["tagasi","back"],["umbes",""],["väga","very"],["vähe",""],["vähegi",""],["äkki",""],["ära","away/don't"],["õieti",""],["öösel","at night"],["üllatavalt",""],["üsna",""]]},
+"Nimisõnad A":{m:"Nouns A",w:[["apteeker","pharmacist"],["arbuus","watermelon"],["argument","argument"],["arhiiv","archive"],["arhitekt","architect"],["aroom","aroma"],["arst","doctor"],["artikkel","article"],["arv","number"],["arve","invoice/bill"],["asi","thing"],["aste","degree/step"],["au","honor"],["august","August"],["auhind","prize"],["auk","hole"],["aula","auditorium/lobby"],["automehaanik","auto mechanic"]]},
+"Nimisõnad B-D":{m:"Nouns B-D",w:[["baar","bar"],["baarmen","bartender"],["ballett","ballet"],["banaan","banana"],["belglane","Belgian"],["bensiin","gasoline"],["bensiinijaam","gas station"],["bikiinid","bikini"],["bilanss","balance"],["bioloogia","biology"],["blankett","form"],["borš","borscht"],["botas","boots"],["bulgaarlane","Bulgarian"],["buss","bus"],["bänd","band"],["büroo","office/bureau"],["daam","lady"]]},
+"Nimisõnad C-A":{m:"Nouns C-A",w:[["C-vitamiin","vitamin C"],["ID-kaart","ID card"],["PIN-kood","PIN code"],["T-särk","T-shirt"],["aabits","primer"],["aadress","address"],["aas","meadow"],["abiellumine","wedding"],["administraator","administrator"],["aeroobika","aerobics"],["ahi","oven"],["ahjuküte","oven heating"],["ahv","monkey"],["aiatöö","garden work"],["aim","aim/goal"],["aine","substance"],["ainsus","singular"],["aken","window"]]},
+"Nimisõnad D-E":{m:"Nouns D-E",w:[["deklaratsioon","declaration"],["delegatsioon","delegation"],["demokraatia","democracy"],["dialoog","dialogue"],["digitaalallkiri","digital signature"],["diivan","sofa/couch"],["direktor","director"],["dirigent","conductor"],["disainer","designer"],["distants","distance"],["doktor","doctor"],["dokument","document"],["dollar","dollar"],["draama","drama"],["dušš","shower"],["e-kursus","e-course"],["e-pood","e-shop"],["e-post","email"]]},
+"Nimisõnad E":{m:"Nouns E",w:[["e-teenus","e-service"],["e-õpe","e-learning"],["edel","southwest"],["efekt","effect"],["ehe",""],["ekraan","screen"],["elanik","resident"],["elanikkond","population"],["elekter","electricity"],["elevant","elephant"],["emotsioon","emotion"],["ese",""],["etapp","stage"],["etendus","performance/show"],["ettevalmistus","preparation"],["ettevõte","company"],["ettevõtja","entrepreneur"],["euro","euro"]]},
+"Nimisõnad E-G":{m:"Nouns E-G",w:[["eurooplane",""],["faks",""],["fakt","fact"],["farm",""],["festival","festival"],["firma","company/firm"],["firmajuht","company head"],["flööt","flute"],["fond","fund"],["fraas",""],["funktsioon","function"],["föön",""],["füüsika","physics"],["galerii","gallery"],["garaaž","garage"],["garderoob","wardrobe"],["giid",""],["gripp","flu"]]},
+"Nimisõnad G-H":{m:"Nouns G-H",w:[["grupp","group"],["gümnaasium","gymnasium"],["haab",""],["haamer",""],["habe",""],["hais",""],["hamburger",""],["hammas","tooth"],["hamster",""],["hani",""],["haud",""],["hein",""],["hektar","hectare"],["hetk","moment"],["hispaanlane",""],["hobune","horse"],["hoki",""],["hollandlane","Dutch person"]]},
+"Nimisõnad H-I":{m:"Nouns H-I",w:[["hommik","morning"],["honorar",""],["hool",""],["hooldaja",""],["hotell","hotel"],["hunt","wolf"],["huul",""],["huulepulk",""],["härra","mister"],["hõbe",""],["hügieen",""],["ida","east"],["idee","idea"],["iirlane",""],["ilu","beauty"],["ilukirjandus",""],["ingel",""],["inimene","person"]]},
+"Nimisõnad I-J":{m:"Nouns I-J",w:[["instituut","institute"],["instruktsioon","instruction"],["internet","internet"],["intervjuu","interview"],["intress",""],["isa","father"],["isadepäev","Father's Day"],["itaallane",""],["jakk","jacket"],["jalutuskäik","walk/stroll"],["jama",""],["janu",""],["jogurt",""],["jook","drink"],["jope",""],["julgus","courage"],["jumal","god"],["jumalateenistus",""]]},
+"Nimisõnad J-K":{m:"Nouns J-K",w:[["jurist",""],["juuksur",""],["juuksurisalong",""],["jänes",""],["järelevalve",""],["jõgi","river"],["kaas","lid/cover"],["kaaslane","companion"],["kabiin","cabin"],["kabinet",""],["kadripäev",""],["kagu",""],["kahvel","fork"],["kaitsja",""],["kajakas",""],["kajut",""],["kana","chicken"],["kand",""]]},
+"Nimisõnad K":{m:"Nouns K",w:[["kulp",""],["kutsikas",""],["kviitung",""],["käbi",""],["kägu",""],["kämping",""],["kärbes",""],["käsi","hand"],["käsitöö","handicraft"],["käterätik",""],["käterätt",""],["käärid","scissors"],["kõnnitee",""],["kõrvaarst",""],["kõrvavalu",""],["köha",""],["kübar",""],["kühvel",""]]},
+"Nimisõnad K-L":{m:"Nouns K-L",w:[["küla","village"],["külaline","guest"],["küngas",""],["labidas",""],["ladu",""],["laen","loan"],["laev","ship"],["lagi","ceiling"],["lahing","battle"],["laht",""],["laps","child"],["lava",""],["leedulane",""],["legend",""],["lektor",""],["lemmik","favorite"],["lemmikloom","pet"],["lend","flight"]]},
+"Nimisõnad L":{m:"Nouns L",w:[["lesk",""],["lett",""],["lift",""],["limiit",""],["lina","linen/sheet"],["lind","bird"],["linn","city/town"],["lipp",""],["lips",""],["lisa","addition"],["liuväli",""],["loe",""],["loeng","lecture"],["lokk",""],["loll",""],["loss",""],["loterii",""],["lugeja","reader"]]},
+"Nimisõnad L-M":{m:"Nouns L-M",w:[["luik",""],["lukk","lock"],["lusikas","spoon"],["lähedus",""],["lätlane",""],["lääs",""],["lõikus",""],["lõoke",""],["lõug",""],["lõvi","lion"],["lörts",""],["löök",""],["magamistuba","bedroom"],["maja","house"],["majonees",""],["makaron",""],["meel",""],["mehhanism",""]]},
+"Nimisõnad M":{m:"Nouns M",w:[["menüü",""],["meremees","sailor"],["meri","sea"],["mesi","honey"],["mesilane","honey person"],["metall",""],["mets","forest"],["miinus",""],["mikrolaineahi",""],["moment",""],["morss",""],["muna","egg"],["muru","grass"],["muuseum","museum"],["muusik","musician"],["mägi","mountain"],["mälu","memory"],["mänd",""]]},
+"Nimisõnad M-N":{m:"Nouns M-N",w:[["mõis",""],["mõrv",""],["müsli",""],["müts",""],["naaber","neighbor"],["nael","nail/pound"],["nagi",""],["nahk","leather/skin"],["naine","woman/wife"],["nakkushaigus","infectious disease"],["nali","joke"],["neer",""],["neitsi",""],["neiu","girl/maiden"],["nelk",""],["nimi","name"],["nimisõna",""],["nohu",""]]},
+"Nimisõnad N":{m:"Nouns N",w:[["norralane",""],["notar",""],["november","November"],["nuga",""],["nukk",""],["number","number"],["numbrimärk",""],["nurk","corner"],["nurmenukk",""],["nutt",""],["nädal","week"],["nägu","face"],["nähtus",""],["näide","example"],["näidend","play (theater)"],["närv",""],["näts",""],["nõrkus",""]]},
+"Nimisõnad N-O":{m:"Nouns N-O",w:[["nöör",""],["objekt",""],["oht","danger"],["ohver",""],["ohvitser",""],["oja",""],["okas","thorn"],["oktoober","October"],["olümpiamängud",""],["omlett",""],["ookean",""],["ooper","opera"],["ootus","expectation"],["operatsioon","operation"],["operett",""],["opositsioon",""],["optimist",""],["orav",""]]},
+"Nimisõnad O-P":{m:"Nouns O-P",w:[["orel",""],["org",""],["organ",""],["orkester",""],["oskus","skill"],["paber","paper"],["padi","pillow"],["padjapüür",""],["pakane",""],["paprika",""],["parfüüm",""],["parlament",""],["pass","passport"],["pastor",""],["patsient","patient"],["peegel","mirror"],["peet",""],["pension",""]]},
+"Nimisõnad P":{m:"Nouns P",w:[["poiss","boy"],["pomm",""],["pood","shop"],["populaarsus",""],["pott",""],["prillid","glasses"],["printer","printer"],["protest",""],["prügi",""],["prügikast","trash can"],["publik","audience"],["puhkus","vacation"],["puiestee",""],["puljong",""],["pulm",""],["punkt","point"],["puuder",""],["pähkel","nut"]]},
+"Nimisõnad P-R":{m:"Nouns P-R",w:[["päike","sun"],["päikene","sun (adj)"],["põder","moose"],["põrand","floor"],["põrgu",""],["põsk",""],["põud",""],["põõsas",""],["pöial",""],["pööning",""],["püksid","pants"],["püree",""],["püstol",""],["raadio","radio"],["raadiosaade",""],["raam",""],["raamat","book"],["raamatukogu","library"]]},
+"Nimisõnad R":{m:"Nouns R",w:[["reis","trip"],["relv",""],["remont","renovation"],["rent",""],["retsept",""],["režissöör",""],["rihm",""],["rikas","rich"],["rike",""],["rind","chest"],["rinnahoidja",""],["risk",""],["roll",""],["romaan",""],["rosin",""],["rosolje",""],["rott",""],["rubla",""]]},
+"Nimisõnad R-S":{m:"Nouns R-S",w:[["rukis",""],["rukkilill",""],["rull",""],["rulluisk",""],["rusikas",""],["räim",""],["rätik",""],["rätt",""],["rõdu",""],["rõivas",""],["rõõm","joy"],["röster",""],["röövel",""],["rühm","group"],["rünnak",""],["rütm",""],["saba",""],["sai","white bread/roll"]]},
+"Nimisõnad S":{m:"Nouns S",w:[["sugu",""],["sugulane",""],["suits","smoke/suit"],["sukk","sock"],["sukkpüksid",""],["sulepea",""],["summa","sum"],["supp","soup"],["suss",""],["suurus","size"],["suvekuu",""],["särk",""],["sõber","friend"],["sõjavägi","army"],["sõnum","message"],["sõprus",""],["sõrm","finger"],["sülearvuti",""]]},
+"Nimisõnad S-T":{m:"Nouns S-T",w:[["sült",""],["sümbol",""],["süst",""],["süsteem","system"],["süü",""],["taanlane",""],["tabel","table (chart)"],["tablett",""],["taevas","sky/heaven"],["tagumik",""],["tamm",""],["tants","dance"],["tapeet",""],["taust",""],["teave",""],["teenus","service"],["teenustasu",""],["tehas",""]]},
+"Nimisõnad T":{m:"Nouns T",w:[["tsüklon",""],["tualett",""],["tualettpaber",""],["tudeng",""],["tugi","support"],["tugitool","armchair"],["tuisk",""],["tuju","mood"],["tulp","column"],["tuul","wind"],["tuvi",""],["tähendus","meaning"],["tõde","truth"],["tõlge","translation"],["töötu","without work"],["töötus","unemployment"],["tüdruk","girl"],["tükk","piece"]]},
+"Nimisõnad T-U":{m:"Nouns T-U",w:[["tüli","quarrel"],["tütar","daughter"],["tütarlaps",""],["tüüp","type"],["tšehh",""],["uba",""],["udu",""],["uisk",""],["ujula",""],["ukrainlane",""],["uks","door"],["ukselukk",""],["ummistus",""],["unenägu",""],["ungarlane",""],["usaldus",""],["uss",""],["uudis","news"]]},
+"Nimisõnad U-V":{m:"Nouns U-V",w:[["uusaasta","New Year"],["vaade",""],["vaarikas",""],["vabrik",""],["vagun",""],["vasikaliha",""],["vend","brother"],["vennanaine",""],["veoauto",""],["veok",""],["video",""],["viga",""],["vihik",""],["vihm","rain"],["vikerkaar",""],["vinn",""],["virsik",""],["vitamiin",""]]},
+"Nimisõnad V":{m:"Nouns V",w:[["volikogu",""],["volitus",""],["vuntsid",""],["vägivald",""],["vähk",""],["väimees",""],["välimus","appearance"],["välisminister","foreign minister"],["välisriik",""],["välk",""],["värav","gate"],["värv","color"],["väsimus","tiredness"],["väär",""],["võistkond",""],["võlg","debt"],["võrk",""],["võrkpall",""]]},
+"Nimisõnad V-Õ":{m:"Nouns V-Õ",w:[["võti","key"],["vöö",""],["äi",""],["äike",""],["ämber",""],["ämblik",""],["ämm",""],["äädikas",""],["õde","sister/nurse"],["õemees",""],["õhk","air"],["õhutemperatuur",""],["õlg","shoulder"],["õli",""],["õlu","beer"],["õnn","luck/happiness"],["õu",""],["õun","apple"]]},
+"Nimisõnad Ö-Š":{m:"Nouns Ö-Š",w:[["öö","night"],["ööbik","nightingale"],["öökapp",""],["öökull",""],["ööpäev","24 hours"],["öösärk",""],["ülevaade","overview"],["ümbermõõt",""],["ümbrik","envelope"],["ümbrus","surroundings"],["üritus","event"],["šampinjon",""],["šampoon",""],["šašlõkk",""],["šokk",""],["šokolaad",""],["šotlane",""],["šveitslane",""]]},
+"Nimisõnad Ž":{m:"Nouns Ž",w:[["žilett",""]]},
+"Omadussõnad A-H":{m:"Adjectives A-H",w:[["alkoholivaba","non-alcoholic"],["alumine","lower"],["arg","cowardly/shy"],["beež","beige"],["blond","blonde"],["brünett","brunette"],["demokraatlik","democratic"],["efektiivne","effective"],["eilne","yesterday's"],["elektrooniline","electronic"],["emotsionaalne","emotional"],["endine","former"],["füüsiline",""],["hapu",""],["hele","light/bright"],["homne",""],["hämar",""],["hõbedane",""]]},
+"Omadussõnad I-L":{m:"Adjectives I-L",w:[["inetu",""],["inimlik","humane"],["iseseisev","independent"],["jube",""],["juriidiline",""],["jäine",""],["kauge",""],["kena","nice"],["keskealine","middle-aged"],["kibe",""],["kindel","certain"],["kogenud",""],["kohutav",""],["kolmetoaline",""],["korrektne","correct"],["kõrge","high"],["kõva","hard/loud"],["lahe",""]]},
+"Omadussõnad L-O":{m:"Adjectives L-O",w:[["lahja",""],["lahke","kind/generous"],["lahtine","open"],["lihtne","simple"],["lähedane","close (person)"],["lõbus",""],["mõõdukas",""],["naljakas","funny"],["napp","scarce"],["negatiivne",""],["notariaalne",""],["närviline",""],["nõrk","weak"],["nüüdne","modern/current"],["odav","cheap"],["ohtlik","dangerous"],["ohutu",""],["optimistlik",""]]},
+"Omadussõnad O-S":{m:"Adjectives O-S",w:[["oranž",""],["ovaalne",""],["paha",""],["paks","thick/fat"],["pehme",""],["piinlik",""],["pime","dark"],["populaarne","popular"],["puhas","clean"],["punane","red"],["põnev","exciting"],["püsimatu","without to stay"],["rahvusvaheline","international"],["rase",""],["sale",""],["sirge",""],["skeptiline",""],["sobiv","to suit (adj)"]]},
+"Omadussõnad S-U":{m:"Adjectives S-U",w:[["soe","warm"],["sotsiaalne",""],["spetsiaalne",""],["suur","big/large"],["sõjaline",""],["tagasihoidlik","modest"],["tige",""],["tohutu",""],["triibuline",""],["troopiline",""],["tume",""],["tumm",""],["tuntud","known/famous"],["tuuline","windy"],["tänulik",""],["tühi","empty"],["tüse",""],["udune",""]]},
+"Omadussõnad U-Ü":{m:"Adjectives U-Ü",w:[["uhke",""],["uus","new"],["vastik",""],["vedel",""],["väike","small"],["värske",""],["väärtuslik","valuable"],["vürtsikas",""],["vürtsine",""],["õhuke","thin"],["õrn",""],["õudne",""],["öine",""],["ühekorruseline",""],["ühtlane",""],["ümar",""],["ümmargune",""]]},
+"Põhiarvsõnad":{m:"Cardinals",w:[["miljard",""],["miljon","million"],["null",""],["tuhat","thousand"]]},
+"Sidesõnad":{m:"Conjunctions",w:[["aga","but"],["ega","nor"],["ehk","perhaps"],["ehkki","although"],["et",""],["ja","and"],["justkui",""],["nagu","like/as"],["olgugi",""],["sest",""]]},
+"Tegusõnad A-H":{m:"Verbs A-H",w:[["abielluma","to marry"],["aitama","to help"],["andestama","to forgive"],["andma","to give"],["astuma","to step"],["deklareerima","to declare"],["edastama","to forward"],["edenema","to progress"],["ehmatama","to be startled"],["eitama","to deny"],["ellu viima","to implement"],["ennustama",""],["erinema","to special"],["esinema","to perform"],["grillima",""],["haisema","to smell bad"],["hankima",""],["heitma",""]]},
+"Tegusõnad H-K":{m:"Verbs H-K",w:[["häirima","to disturb"],["hävima",""],["hävitama",""],["hüppama",""],["hüüdma",""],["iiveldama",""],["investeerima","to invest"],["jaksama",""],["jalutama","to walk"],["jätma","to leave"],["kaduma","to disappear"],["kahanema",""],["kaitsma","to protect"],["kandma","to carry/wear"],["kasvama","to grow"],["katkestama",""],["keskenduma",""],["kihla vedama",""]]},
+"Tegusõnad K-L":{m:"Verbs K-L",w:[["kiitma",""],["kirjeldama","to describe"],["kleepima",""],["kraadima",""],["kuduma",""],["kujutama","to imagine"],["kutsuma","to call/invite"],["kõlama","to sound"],["kõndima","to walk"],["laenama","to borrow/lend"],["lakkama",""],["laskma","to let"],["lendama","to fly"],["levima","to spread"],["lisama","to add"],["lohutama","to comfort"],["lugema","to read"],["läikima",""]]},
+"Tegusõnad L-O":{m:"Verbs L-O",w:[["lõhkuma","to break/destroy"],["lõikama","to cut"],["lööma",""],["lükkama",""],["lülitama","to switch"],["magama","to sleep"],["maitsma","to taste"],["meelde jääma",""],["meelde tulema",""],["meenuma",""],["meenutama",""],["murdma",""],["mõõtma","to measure"],["mööduma",""],["nautima",""],["nutma","to cry"],["nägema","to see"],["ohkama",""]]},
+"Tegusõnad O-R":{m:"Verbs O-R",w:[["ohustama",""],["oksendama",""],["oskama","to be able to"],["peitma",""],["peituma",""],["peksma",""],["puhkama","to rest"],["pähe õppima",""],["põgenema","to escape"],["püsima","to stay"],["püüdma","to try/catch"],["raiskama",""],["rakendama","to apply"],["raputama",""],["remontima","to repair"],["rentima",""],["riidlema",""],["ruttama",""]]},
+"Tegusõnad R-T":{m:"Verbs R-T",w:[["rääkima","to speak"],["rõhutama","to emphasize"],["röövima",""],["ründama",""],["sattuma",""],["segi ajama",""],["sobima","to suit"],["solvuma",""],["soovima","to wish"],["suhtuma",""],["suitsetama","to smoke"],["sundima","to force"],["säilima",""],["säilitama",""],["sõlmima",""],["sõudma",""],["süttima",""],["tagastama","to return (sth)"]]},
+"Tegusõnad T":{m:"Verbs T",w:[["tajuma","to perceive"],["tapma",""],["teoks saama",""],["teoks tegema",""],["tervitama","to greet"],["tohtima",""],["toime panema",""],["toime tulema",""],["toimuma","to take place"],["trükkima","to print"],["tuiskama",""],["tähendama",""],["tähistama",""],["tõlkima","to translate"],["tõmbama","to pull"],["tõstma","to raise/lift"],["tühistama","to cancel"],["tülitama",""]]},
+"Tegusõnad U-Ö":{m:"Verbs U-Ö",w:[["unustama","to forget"],["usaldama",""],["vajutama",""],["valmima",""],["vedama",""],["vigastama","to injure"],["vihkama","to hate"],["väljendama","to express"],["väljuma",""],["vältima","to avoid"],["väsima",""],["võlgu olema",""],["võtma","to take"],["äratama","to wake up"],["ärkama","to wake up"],["õitsema",""],["õppima","to learn"],["ööbima",""]]},
+"Tegusõnad Ü":{m:"Verbs Ü",w:[["üllatama","to surprise"],["ütlema",""]]},
+},
+crossLinks:[
+["ära elama","see"],
+["ära elama","selts"],
+["ära elama","eri"],
+["ära elama","õppetöö"],
+["ära elama","üles otsima"],
+["ära elama","kama"],
+["ära elama","maks"],
+["ära elama","kulu"],
+["ära elama","millal"],
+["ära elama","põld"],
+["ära elama","ema"],
+["ära elama","hoiak"],
+["ära elama","jää"],
+["ära elama","lepp"],
+["ära elama","mina"],
+["ära elama","minek"],
+["ära elama","mis"],
+["ära elama","määrav"],
+["ära elama","suurenema"],
+["ära elama","tava"],
+["ära elama","arvama"],
+["ära elama","arvestus"],
+["ära elama","arvuti"],
+["ära elama","eks"],
+["ära elama","eksima"],
+["ära elama","jätkama"],
+["ära elama","kuld"],
+["ära elama","kultuur"],
+["ära elama","lumi"],
+["ära elama","minia"],
+["ära elama","ootama"],
+["ära elama","pärn"],
+["ära elama","põll"],
+["ära elama","vist"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["välja jätma","to leave out"],
+["saag","läbi elama"],
+["saag","üle andma"],
+["saag","arukas"],
+["saag","teade"],
+["saag","ajaleht"],
+["saag","otsa"],
+["saag","spordiala"],
+["saag","kätte"],
+["saag","mask"],
+["saag","pool"],
+["saag","tuttav"],
+["saag","valmis"],
+["saag","ajama"],
+["saag","ajakiri"],
+["saag","hakkama"],
+["saag","jõud"],
+["saag","konts"],
+["saag","laiali ajama"],
+["saag","reisija"],
+["kooliaeg","aasta"],
+["kooliaeg","laul"],
+["kooliaeg","põhi"],
+["kooliaeg","algul"],
+["kooliaeg","hari"],
+["kooliaeg","tore"],
+["kooliaeg","vahe"],
+["kooliaeg","ajaleht"],
+["kooliaeg","huvi"],
+["kooliaeg","isik"],
+["kooliaeg","lapselik"],
+["kooliaeg","pann"],
+["kooliaeg","aeg"],
+["kooliaeg","hea"],
+["kooliaeg","hoone"],
+["kooliaeg","kaabu"],
+["kooliaeg","kõrgus"],
+["kooliaeg","liha"],
+]
+}
+};
+
+// ==================== GRAPH BUILDER ====================
+let currentLang='estonian';
+let nodes=[],links=[],simulation,nodeMap={};
+
+function buildGraph(langKey){
+  const L=LANGS[langKey];
+  nodes=[];links=[];nodeMap={};
+  let gi=0;
+  const rootKeys=Object.keys(L.roots);
+  const catKeys=Object.keys(L.categories||{});
+  for(const rk of rootKeys){
+    const info=L.roots[rk];
+    const color=PALETTE[gi%PALETTE.length];
+    const rn={id:rk,label:rk,trans:info.m,type:'root',group:gi,color,r:0};
+    nodes.push(rn);nodeMap[rk]=rn;
+    for(const[w,t]of info.w){
+      const wn={id:w,label:w,trans:t,type:'word',group:gi,color:dimColor(color,0.6),r:0,rootId:rk};
+      nodes.push(wn);nodeMap[w]=wn;
+      links.push({source:rk,target:w,type:'family'});
+    }
+    gi++;
+  }
+  for(const ck of catKeys){
+    const info=L.categories[ck];
+    const color=PALETTE[gi%PALETTE.length];
+    const cn={id:'cat_'+ck,label:ck,trans:info.m,type:'category',group:gi,color,r:0};
+    nodes.push(cn);nodeMap['cat_'+ck]=cn;
+    for(const[w,t]of info.w){
+      const wid=w;
+      if(!nodeMap[wid]){
+        const wn={id:wid,label:w,trans:t,type:'word',group:gi,color:dimColor(color,0.6),r:0,rootId:'cat_'+ck};
+        nodes.push(wn);nodeMap[wid]=wn;
+      }
+      links.push({source:'cat_'+ck,target:wid,type:'category'});
+    }
+    gi++;
+  }
+  for(const[a,b]of(L.crossLinks||[])){
+    const sa=nodeMap[a]||nodeMap['cat_'+a];
+    const sb=nodeMap[b]||nodeMap['cat_'+b];
+    if(sa&&sb)links.push({source:sa.id,target:sb.id,type:'cross'});
+  }
+  const childCount={};
+  for(const l of links){
+    const sid=typeof l.source==='string'?l.source:l.source.id;
+    childCount[sid]=(childCount[sid]||0)+1;
+  }
+  for(const n of nodes){
+    if(n.type==='root'||n.type==='category'){
+      const c=childCount[n.id]||0;
+      n.r=Math.max(12,Math.min(28,8+c*0.8));
+    }else{
+      n.r=Math.max(3,Math.min(8,5));
+    }
+  }
+}
+
+function dimColor(hex,amount){
+  const r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
+  const f=amount;
+  return `rgb(${Math.round(r*f+15*(1-f))},${Math.round(g*f+18*(1-f))},${Math.round(b*f+25*(1-f))})`;
+}
+
+// ==================== CANVAS ====================
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+let W,H;
+function resize(){
+  W=window.innerWidth;H=window.innerHeight;
+  canvas.width=W*devicePixelRatio;canvas.height=H*devicePixelRatio;
+  canvas.style.width=W+'px';canvas.style.height=H+'px';
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+resize();
+window.addEventListener('resize',()=>{resize();draw()});
+
+// ==================== SIMULATION ====================
+let transform=d3.zoomIdentity;
+let hoveredNode=null,selectedNode=null;
+
+function startSimulation(){
+  if(simulation)simulation.stop();
+  buildGraph(currentLang);
+  simulation=d3.forceSimulation(nodes)
+    .force('link',d3.forceLink(links).id(d=>d.id).distance(d=>d.type==='cross'?250:d.type==='category'?90:50).strength(d=>d.type==='cross'?0.08:0.4))
+    .force('charge',d3.forceManyBody().strength(d=>d.type==='root'||d.type==='category'?-120:-15).theta(0.9))
+    .force('center',d3.forceCenter(0,0))
+    .force('collide',d3.forceCollide(d=>d.r+2).iterations(1))
+    .alphaDecay(0.03)
+    .on('tick',draw);
+  simulation.tick(200);
+  zoomToFit(false);
+  buildLegend();
+}
+
+// ==================== ZOOM ====================
+const zoomBehavior=d3.zoom().scaleExtent([0.08,4]).on('zoom',e=>{transform=e.transform;draw()});
+d3.select(canvas).call(zoomBehavior).on('dblclick.zoom',null);
+
+function zoomToFit(animate){
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const n of nodes){minX=Math.min(minX,n.x-n.r);maxX=Math.max(maxX,n.x+n.r);minY=Math.min(minY,n.y-n.r);maxY=Math.max(maxY,n.y+n.r);}
+  const pad=80,dx=maxX-minX+2*pad,dy=maxY-minY+2*pad;
+  const scale=Math.min(W/dx,H/dy,1.2);
+  const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+  const t=d3.zoomIdentity.translate(W/2,H/2).scale(scale).translate(-cx,-cy);
+  if(animate)d3.select(canvas).transition().duration(600).call(zoomBehavior.transform,t);
+  else{transform=t;d3.select(canvas).call(zoomBehavior.transform,t);}
+}
+
+function zoomToNode(node,animate){
+  const scale=1.8;
+  const t=d3.zoomIdentity.translate(W/2,H/2).scale(scale).translate(-node.x,-node.y);
+  if(animate)d3.select(canvas).transition().duration(500).call(zoomBehavior.transform,t);
+  else d3.select(canvas).call(zoomBehavior.transform,t);
+}
+
+// ==================== RENDER ====================
+function draw(){
+  const T=THEMES[currentTheme];
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=T.bg;
+  ctx.fillRect(0,0,W,H);
+  ctx.save();
+  ctx.translate(transform.x,transform.y);
+  ctx.scale(transform.k,transform.k);
+  const k=transform.k;
+
+  const hl=new Set();
+  const hlLinks=new Set();
+  const focusNode=selectedNode||hoveredNode;
+  if(focusNode){
+    hl.add(focusNode.id);
+    for(let i=0;i<links.length;i++){
+      const l=links[i];
+      const sid=typeof l.source==='string'?l.source:l.source.id;
+      const tid=typeof l.target==='string'?l.target:l.target.id;
+      if(sid===focusNode.id||tid===focusNode.id){
+        hl.add(sid);hl.add(tid);hlLinks.add(i);
+      }
+    }
+  }
+  const hasFocus=hl.size>0;
+
+  for(let i=0;i<links.length;i++){
+    const l=links[i];
+    const s=l.source,t=l.target;
+    if(typeof s.x==='undefined')continue;
+    const isHl=hlLinks.has(i);
+    ctx.beginPath();
+    ctx.moveTo(s.x,s.y);
+    ctx.lineTo(t.x,t.y);
+    if(l.type==='cross'){
+      ctx.setLineDash([4,4]);
+      ctx.strokeStyle=isHl?T.crossHl:hasFocus?T.crossDim:T.cross;
+      ctx.lineWidth=isHl?1.2:0.6;
+    }else{
+      ctx.setLineDash([]);
+      ctx.strokeStyle=isHl?T.linkHl:hasFocus?T.linkDim:T.link;
+      ctx.lineWidth=isHl?1.5:0.8;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  for(const n of nodes){
+    if(typeof n.x==='undefined')continue;
+    const isHl=hl.has(n.id);
+    const alpha=hasFocus?(isHl?1:0.15):1;
+    ctx.globalAlpha=alpha;
+    ctx.beginPath();
+    ctx.arc(n.x,n.y,n.r,0,2*Math.PI);
+    ctx.fillStyle=n.color;
+    ctx.fill();
+    if(n.type==='root'||n.type==='category'){
+      ctx.strokeStyle=T.nodeStroke;
+      ctx.lineWidth=1.5;
+      ctx.stroke();
+    }
+    if(n===hoveredNode||n===selectedNode){
+      ctx.strokeStyle=T.selectStroke;
+      ctx.lineWidth=2;
+      ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+  }
+
+  const showAllLabels=k>0.6;
+  const showWordLabels=k>1.0;
+  const showTrans=k>0.6;
+  for(const n of nodes){
+    if(typeof n.x==='undefined')continue;
+    const isHl=hl.has(n.id);
+    const isRoot=n.type==='root'||n.type==='category';
+    const shouldShow=isRoot?showAllLabels:showWordLabels;
+    if(!shouldShow&&!isHl&&n!==hoveredNode)continue;
+    const alpha=hasFocus?(isHl?1:0.12):1;
+    ctx.globalAlpha=alpha;
+    ctx.textAlign='center';
+    ctx.textBaseline='top';
+    if(isRoot){
+      ctx.font='bold '+(13/Math.max(k,0.5))+'px DM Sans';
+      ctx.fillStyle=T.rootLabel;
+    }else{
+      ctx.font=(11/Math.max(k,0.6))+'px DM Sans';
+      ctx.fillStyle=T.wordLabel;
+    }
+    const labelY=n.y+n.r+4/k;
+    ctx.fillText(n.label,n.x,labelY);
+    if(showTrans||isHl||n===hoveredNode){
+      ctx.font=(10/Math.max(k,0.5))+'px DM Sans';
+      ctx.fillStyle=T.transLabel;
+      ctx.fillText(n.trans,n.x,labelY+14/k);
+    }
+    ctx.globalAlpha=1;
+  }
+
+  ctx.restore();
+}
+
+// ==================== INTERACTION ====================
+function screenToWorld(sx,sy){
+  return transform.invert([sx,sy]);
+}
+
+function findNodeAt(sx,sy){
+  const[wx,wy]=screenToWorld(sx,sy);
+  let best=null,bestD=Infinity;
+  for(const n of nodes){
+    const dx=wx-n.x,dy=wy-n.y;
+    const d=Math.sqrt(dx*dx+dy*dy);
+    const hitR=Math.max(n.r,12/transform.k);
+    if(d<hitR&&d<bestD){best=n;bestD=d;}
+  }
+  return best;
+}
+
+canvas.addEventListener('mousemove',e=>{
+  const prev=hoveredNode;
+  hoveredNode=findNodeAt(e.clientX,e.clientY);
+  if(hoveredNode!==prev){canvas.style.cursor=hoveredNode?'pointer':'grab';draw();}
+});
+
+canvas.addEventListener('click',e=>{
+  const n=findNodeAt(e.clientX,e.clientY);
+  if(n){selectNode(n);}
+  else{selectedNode=null;infoPanel.classList.remove('open');draw();}
+});
+
+canvas.addEventListener('dblclick',e=>{
+  const n=findNodeAt(e.clientX,e.clientY);
+  if(n)zoomToNode(n,true);
+});
+
+// ==================== INFO PANEL ====================
+const infoPanel=document.getElementById('infoPanel');
+const infoWord=document.getElementById('infoWord');
+const infoTrans=document.getElementById('infoTrans');
+const infoRoot=document.getElementById('infoRoot');
+const infoRelated=document.getElementById('infoRelated');
+document.getElementById('infoClose').addEventListener('click',()=>{selectedNode=null;infoPanel.classList.remove('open');draw()});
+
+function selectNode(n){
+  selectedNode=n;
+  infoWord.textContent=n.label;
+  infoWord.style.color=n.color;
+  infoTrans.textContent=n.trans;
+  if(n.rootId&&nodeMap[n.rootId]){
+    const root=nodeMap[n.rootId];
+    infoRoot.textContent=`Root: ${root.label} (${root.trans})`;
+  }else if(n.type==='root'||n.type==='category'){
+    infoRoot.textContent=(n.type==='root'?'Root':'Category')+' · '+countChildren(n.id)+' words';
+  }else{infoRoot.textContent='';}
+  infoRelated.innerHTML='';
+  const neighbors=getNeighbors(n.id);
+  for(const nb of neighbors.slice(0,15)){
+    const chip=document.createElement('button');
+    chip.className='info-chip';
+    chip.textContent=nb.label;
+    chip.style.borderColor=nb.color;
+    chip.addEventListener('click',()=>{selectNode(nb);zoomToNode(nb,true);});
+    infoRelated.appendChild(chip);
+  }
+  infoPanel.classList.add('open');
+  draw();
+}
+
+function countChildren(id){
+  let c=0;
+  for(const l of links){
+    const sid=typeof l.source==='string'?l.source:l.source.id;
+    if(sid===id)c++;
+  }
+  return c;
+}
+
+function getNeighbors(id){
+  const set=new Set();
+  for(const l of links){
+    const sid=typeof l.source==='string'?l.source:l.source.id;
+    const tid=typeof l.target==='string'?l.target:l.target.id;
+    if(sid===id&&nodeMap[tid])set.add(nodeMap[tid]);
+    if(tid===id&&nodeMap[sid])set.add(nodeMap[sid]);
+  }
+  return[...set];
+}
+
+// ==================== SEARCH ====================
+const searchInput=document.getElementById('searchInput');
+const acEl=document.getElementById('ac');
+let acItems=[],acIdx=-1;
+
+function stripDiacritics(s){return s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/õ/gi,'o');}
+
+searchInput.addEventListener('input',()=>{
+  const q=searchInput.value.trim().toLowerCase();
+  if(!q){acEl.classList.remove('open');acItems=[];return;}
+  const qStrip=stripDiacritics(q);
+  const matches=[];
+  for(const n of nodes){
+    const label=n.label.toLowerCase();
+    const trans=n.trans.toLowerCase();
+    const lStrip=stripDiacritics(label);
+    if(label.startsWith(q)||lStrip.startsWith(qStrip))matches.push({n,score:0});
+    else if(label.includes(q)||lStrip.includes(qStrip))matches.push({n,score:1});
+    else if(trans.includes(q))matches.push({n,score:2});
+  }
+  matches.sort((a,b)=>a.score-b.score||(a.n.type==='root'?-1:1));
+  acItems=matches.slice(0,10).map(m=>m.n);
+  acIdx=-1;
+  renderAc();
+});
+
+searchInput.addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'){e.preventDefault();acIdx=Math.min(acIdx+1,acItems.length-1);renderAc();}
+  else if(e.key==='ArrowUp'){e.preventDefault();acIdx=Math.max(acIdx-1,0);renderAc();}
+  else if(e.key==='Enter'){
+    e.preventDefault();
+    const target=acIdx>=0?acItems[acIdx]:acItems[0];
+    if(target){selectNode(target);zoomToNode(target,true);acEl.classList.remove('open');searchInput.blur();}
+  }
+  else if(e.key==='Escape'){acEl.classList.remove('open');searchInput.blur();}
+});
+
+function renderAc(){
+  if(!acItems.length){acEl.classList.remove('open');return;}
+  acEl.innerHTML='';
+  acEl.classList.add('open');
+  acItems.forEach((n,i)=>{
+    const div=document.createElement('div');
+    div.className='ac-item'+(i===acIdx?' active':'');
+    div.innerHTML=`<span class="ac-word" style="color:${n.color}">${esc(n.label)}</span><span class="ac-trans">${esc(n.trans)}</span>`;
+    div.addEventListener('click',()=>{selectNode(n);zoomToNode(n,true);acEl.classList.remove('open');});
+    acEl.appendChild(div);
+  });
+}
+
+document.addEventListener('click',e=>{if(!e.target.closest('.search-wrap'))acEl.classList.remove('open');});
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+// ==================== LEGEND ====================
+function buildLegend(){
+  const legend=document.getElementById('legend');
+  legend.innerHTML='';
+  const L=LANGS[currentLang];
+  const rootKeys=Object.keys(L.roots);
+  for(let i=0;i<Math.min(rootKeys.length,20);i++){
+    const rk=rootKeys[i];
+    const color=PALETTE[i%PALETTE.length];
+    const item=document.createElement('div');
+    item.className='legend-item';
+    item.innerHTML=`<span class="legend-dot" style="background:${color}"></span>${rk} · ${L.roots[rk].m}`;
+    item.style.cursor='pointer';
+    item.addEventListener('click',()=>{const n=nodeMap[rk];if(n){selectNode(n);zoomToNode(n,true);}});
+    legend.appendChild(item);
+  }
+}
+
+// ==================== RECENTRE ====================
+document.getElementById('recentreBtn').addEventListener('click',()=>zoomToFit(true));
+document.getElementById('themeBtn').addEventListener('click',()=>{currentTheme=currentTheme==='dark'?'light':'dark';try{localStorage.setItem('sonapuu-theme',currentTheme);}catch(e){}applyTheme();draw();});
+applyTheme();
+
+// ==================== HINT ====================
+setTimeout(()=>{document.getElementById('hintToast').style.opacity='0';},4000);
+
+// ==================== START ====================
+startSimulation();
+</script>
+</body>
+</html>
